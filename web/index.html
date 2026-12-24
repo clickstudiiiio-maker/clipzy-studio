@@ -25,6 +25,7 @@
       <span class="badge">STUDIO</span>
     </a>
     <nav class="topnav">
+      <a href="/tools">All Tools</a>
       <a href="#how">Kaise chalta hai</a>
       <a href="#features">Features</a>
       <a href="#faq">FAQ</a>
@@ -146,6 +147,7 @@
               <div><strong>Detected Moments</strong> <span class="muted" id="momentCount"></span></div>
               <label class="inline-field">Clip length
                 <select id="clipLen">
+                  <option value="10">10 sec</option>
                   <option value="15">15 sec</option>
                   <option value="25" selected>25 sec</option>
                   <option value="35">35 sec</option>
@@ -153,14 +155,42 @@
                 </select>
               </label>
             </div>
+            <div class="tr-row moment-tools">
+              <select id="momentFilter" class="mini-select">
+                <option value="all">All moments</option>
+                <option value="bookmarked">★ Bookmarked</option>
+                <option value="top">🔥 Score 85+</option>
+              </select>
+              <button class="btn btn-ghost btn-sm" id="moreIdeasBtn">✨ More clip ideas</button>
+              <button class="btn btn-ghost btn-sm" id="renderSelectedBtn">🎬 Render selected</button>
+              <span class="tr-status" id="momentStatus">Pick a moment</span>
+            </div>
             <div class="moments" id="momentsList"></div>
+            <div class="field" style="margin-top:10px">
+              <label>Target a specific section <span class="muted">sirf is time range se clips dhoondo</span></label>
+              <div class="trim-row">
+                <label>From <input type="number" id="sectionFrom" min="0" step="1" placeholder="0" /></label>
+                <label>To <input type="number" id="sectionTo" min="0" step="1" placeholder="full video" /></label>
+                <button class="btn btn-ghost btn-sm" id="sectionScan">🔍 Scan section</button>
+              </div>
+            </div>
           </div>
 
           <div class="panel">
-            <div class="panel-head"><strong>Captions / Transcript</strong> <span class="muted">Auto Whisper + SRT/VTT</span></div>
+            <div class="panel-head"><strong>Captions / Transcript</strong> <span class="muted">70+ languages · Whisper + SRT/VTT</span></div>
             <div class="transcript-box">
               <div class="tr-row">
                 <button class="btn btn-ghost btn-sm" id="autoTranscribe">🎙 Auto-transcribe</button>
+                <select id="langSelect" class="mini-select" title="Transcription language">
+                  <option value="">Auto-detect</option>
+                  <option value="hi">Hindi / Hinglish</option>
+                  <option value="en">English</option>
+                  <option value="es">Spanish</option>
+                  <option value="pt">Portuguese</option>
+                  <option value="fr">French</option>
+                  <option value="de">German</option>
+                  <option value="ar">Arabic</option>
+                </select>
                 <label class="btn btn-ghost btn-sm file-btn">📄 SRT/VTT file
                   <input type="file" id="srtFile" accept=".srt,.vtt,.txt" hidden />
                 </label>
@@ -168,6 +198,13 @@
                 <span class="tr-status" id="trStatus">Auto-transcribing...</span>
               </div>
               <textarea id="srtText" rows="4" placeholder="1&#10;00:00:01,000 --> 00:00:03,500&#10;Yeh clip ka pehla line hai&#10;&#10;2&#10;00:00:03,500 --> 00:00:06,000&#10;Aur agla line..."></textarea>
+              <div class="tr-row" style="margin-top:8px">
+                <span class="muted">Export:</span>
+                <button class="btn btn-ghost btn-sm" id="expTxt">.txt</button>
+                <button class="btn btn-ghost btn-sm" id="expSrt">.srt</button>
+                <button class="btn btn-ghost btn-sm" id="expVtt">.vtt</button>
+                <a class="btn btn-ghost btn-sm" id="downloadSource" href="#" download>⬇ Download source</a>
+              </div>
             </div>
           </div>
 
@@ -190,6 +227,15 @@
             <div class="panel-head"><strong>Clip Editor</strong><span class="pill-mini" id="selectedBadge">Moment 1</span></div>
 
             <div class="field">
+              <label>Target platform <span class="muted">safe zone + caption placement</span></label>
+              <div class="option-row" id="platformOptions">
+                <button data-val="tiktok" class="opt active">TikTok</button>
+                <button data-val="shorts" class="opt">YT Shorts</button>
+                <button data-val="reels" class="opt">IG Reels</button>
+              </div>
+            </div>
+
+            <div class="field">
               <label>Format / Aspect Ratio</label>
               <div class="option-row" id="ratioOptions">
                 <button data-val="9-16" class="opt active">9:16 <small>Shorts/Reels</small></button>
@@ -209,7 +255,17 @@
             </div>
 
             <div class="field">
-              <label>Caption Style <span class="muted">live preview</span></label>
+              <label>One-tap Presets</label>
+              <div class="tr-row">
+                <button class="btn btn-ghost btn-sm" data-preset="hormozi">🔥 Hormozi Style</button>
+                <button class="btn btn-ghost btn-sm" data-preset="mrbeast">⚡ MrBeast Style</button>
+                <button class="btn btn-ghost btn-sm" data-preset="clean">◻ Clean Talk</button>
+                <button class="btn btn-ghost btn-sm" data-preset="hook">🎯 Hook-first</button>
+              </div>
+            </div>
+
+            <div class="field">
+              <label>Caption Style <span class="muted">live preview · word-pop / fade / bounce</span></label>
               <div class="style-grid" id="styleGrid"></div>
             </div>
 
@@ -232,12 +288,19 @@
                   <option value="0.9">0.9× Slow</option>
                 </select>
               </label>
-              <label>Background
+              <label>Background / Canvas
                 <select id="bgSelect">
-                  <option value="blur" selected>Blurred</option>
+                  <option value="blur" selected>Blurred video</option>
                   <option value="video">Full-frame blur</option>
-                  <option value="solid">Solid dark</option>
+                  <option value="solid">Solid color</option>
+                  <option value="image">Custom image</option>
                 </select>
+              </label>
+            </div>
+            <div class="field two-col hidden" id="bgExtra">
+              <label>Solid color <input type="color" id="bgColor" value="#111827" /></label>
+              <label class="file-btn btn btn-ghost btn-sm">🖼 Canvas image
+                <input type="file" id="bgImageFile" accept="image/png,image/jpeg" hidden />
               </label>
             </div>
 
@@ -257,6 +320,46 @@
               </div>
             </div>
 
+            <details class="cookies-box">
+              <summary>🎭 Reaction / Split-screen + 🎙 Voiceover (optional)</summary>
+              <div class="tr-row" style="margin-top:8px">
+                <label class="btn btn-ghost btn-sm file-btn">📹 Reaction cam
+                  <input type="file" id="reactionFile" accept="video/*" hidden />
+                </label>
+                <button class="btn btn-ghost btn-sm" id="recordVoiceBtn">🔴 Record voiceover</button>
+                <label class="btn btn-ghost btn-sm file-btn">🎙 Audio file
+                  <input type="file" id="voiceFile" accept="audio/*" hidden />
+                </label>
+                <span class="tr-status" id="extraStatus">No extras</span>
+              </div>
+              <small>Split-screen: main video upar 60% + reaction cam neeche 40% (9:16). Voiceover aate hi original audio auto-duck ho jata hai + captions seedhe lagte hain. Mic recording Chrome mein hoti hai.</small>
+            </details>
+
+            <details class="cookies-box">
+              <summary>🧩 Compilation / Supercuts + 🤖 AI Chat helpers</summary>
+              <div class="tr-row" style="margin-top:8px">
+                <select id="transitionSelect" class="mini-select">
+                  <option value="fade">Fade</option>
+                  <option value="whip">Whip</option>
+                  <option value="punch">Punch</option>
+                  <option value="glitch">Glitch</option>
+                  <option value="none">Cut</option>
+                </select>
+                <button class="btn btn-ghost btn-sm" id="compileBtn">🎞 Make compilation</button>
+                <span class="tr-status" id="compileStatus">Render 2+ clips, phir select karo</span>
+              </div>
+              <div class="tr-row" style="margin-top:8px">
+                <button class="btn btn-ghost btn-sm" id="mdViewBtn">📄 View as Markdown</button>
+                <button class="btn btn-ghost btn-sm" id="mdCopyBtn">📋 Copy as Markdown</button>
+                <a class="btn btn-ghost btn-sm" id="openChatgpt" target="_blank" rel="noopener">Open in ChatGPT</a>
+                <a class="btn btn-ghost btn-sm" id="openGemini" target="_blank" rel="noopener">Gemini</a>
+                <a class="btn btn-ghost btn-sm" id="openClaude" target="_blank" rel="noopener">Claude</a>
+                <a class="btn btn-ghost btn-sm" id="openGrok" target="_blank" rel="noopener">Grok</a>
+                <a class="btn btn-ghost btn-sm" id="openPerplexity" target="_blank" rel="noopener">Perplexity</a>
+              </div>
+              <pre id="mdPreview" class="md-preview hidden"></pre>
+            </details>
+
             <button class="btn btn-primary btn-block" id="renderBtn">🎬 Render Real MP4</button>
             <div class="render-status hidden" id="renderStatus">
               <div class="prog-head"><span id="renderStage">Rendering...</span><span id="renderPct">0%</span></div>
@@ -269,6 +372,8 @@
               <div class="result-actions">
                 <a class="btn btn-primary btn-sm" id="downloadLink" download>Download MP4</a>
                 <button class="btn btn-ghost btn-sm" id="copyLinkBtn">Copy direct link</button>
+                <a class="btn btn-ghost btn-sm hidden" id="thumbLink" download>🖼 Thumbnail</a>
+                <label class="inline-field"><input type="checkbox" id="includeClip" checked /> Compilation me shamil</label>
               </div>
             </div>
           </div>
@@ -279,6 +384,7 @@
             <div class="vp-row"><span class="vp-label">Title</span><strong id="vpTitle"></strong></div>
             <div class="vp-row"><span class="vp-label">Description</span><div id="vpDesc" class="vp-desc"></div></div>
             <div class="vp-tags" id="vpTags"></div>
+            <div class="vp-angles" id="vpAngles"></div>
             <div class="vp-tip" id="vpTip"></div>
             <div class="result-actions">
               <button class="btn btn-primary btn-sm" id="copyCaption">📋 Copy full caption</button>
@@ -315,14 +421,28 @@
         <div class="sec-head"><span class="eyebrow">BUILT IN</span><h3>Ek studio, sab tools</h3></div>
         <div class="feat-grid">
           <div class="feat"><div class="feat-ic">🎯</div><h4>Smart subject focus</h4><p>Har moment ke liye skin-tone + brightness centroid se speaker ka horizontal position estimate hota hai.</p></div>
-          <div class="feat"><div class="feat-ic">💬</div><h4>12 animated caption looks</h4><p>Karaoke, Hype, Thunder, Candy, Neon, Punch, Cinematic... libass se word-by-word highlight.</p></div>
-          <div class="feat"><div class="feat-ic">🎵</div><h4>Royalty-free music bed</h4><p>6 procedural tracks, preview aur volume mix ke saath original audio ducking.</p></div>
-          <div class="feat"><div class="feat-ic">✂️</div><h4>Full trim control</h4><p>Start/end seconds, speed, aspect ratio, caption position aur custom hook — sab editable.</p></div>
-          <div class="feat"><div class="feat-ic">🎙</div><h4>Auto Whisper captions</h4><p>On-device Whisper ONNX se speech automatically transcribe hoti hai; SRT/VTT bhi upload kar sakte ho.</p></div>
-          <div class="feat"><div class="feat-ic">🚫</div><h4>No watermark, no signup</h4><p>Koi account nahi, koi forced watermark nahi. Direct MP4 file milta hai.</p></div>
-          <div class="feat"><div class="feat-ic">🚀</div><h4>Viral Caption Pack</h4><p>Whisper transcript + moment score se Hinglish hook, title, description aur trending hashtags — 1-click copy.</p></div>
+          <div class="feat"><div class="feat-ic">💬</div><h4>14 animated caption styles + presets</h4><p>Hormozi, MrBeast, Karaoke, Hype, Thunder, Neon, Punch... libass se word-by-word highlight.</p></div>
+          <div class="feat"><div class="feat-ic">🎵</div><h4>14 categorized music tracks</h4><p>Cinematic, Synth, Documentary, Strings, Ambient, Electronic, Piano, Orchestral — preview + mix.</p></div>
+          <div class="feat"><div class="feat-ic">✂️</div><h4>Full trim + platform safe zones</h4><p>TikTok / Shorts / Reels presets, start–end, speed, 9:16 / 1:1 / 16:9, solid or custom-image canvas.</p></div>
+          <div class="feat"><div class="feat-ic">🎙</div><h4>70+ language Whisper + exports</h4><p>Auto speech-to-text, .txt / .srt / .vtt download, SRT/VTT upload, audio-file transcription + waveform.</p></div>
+          <div class="feat"><div class="feat-ic">🪟</div><h4>Split-screen, voiceover & supercuts</h4><p>Reaction cam two-box layout, Chrome mic voiceover with auto-ducking, Whip/Punch/Glitch compilations.</p></div>
+          <div class="feat"><div class="feat-ic">🚫</div><h4>No watermark, no signup</h4><p>Koi account nahi, koi forced watermark nahi. Direct MP4 + thumbnail + source download.</p></div>
+          <div class="feat"><div class="feat-ic">🚀</div><h4>Viral Caption Pack + 3 angles</h4><p>Whisper transcript + moment score se Hinglish hook, title, description, hashtags aur 3 clip angles.</p></div>
           <div class="feat"><div class="feat-ic">📊</div><h4>Competitor Trends</h4><p>Public competitor channel ya topic scan karke top keywords, hashtags, hook patterns aur ideal clip length nikalo.</p></div>
           <div class="feat"><div class="feat-ic">📤</div><h4>Official Auto-Post (self-host)</h4><p>YouTube, Instagram, TikTok aur X ke official OAuth connectors — <a href="/publish-setup">setup guide</a> ke saath.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section alt" id="plans">
+      <div class="wrap">
+        <div class="sec-head"><span class="eyebrow">PLANS &amp; CREDITS</span><h3>Free studio abhi · Paid tiers roadmap</h3>
+          <p>Public demo par abhi sab tools bilkul free, bina login aur bina watermark ke. Neeche wale paid plans aur ad-credit system agle phase ke liye planned hain — fake credits ya ad simulation yahan nahi chal raha.</p></div>
+        <div class="steps-grid">
+          <div class="step-card"><span class="num">FREE</span><h3>Current Studio</h3><p>Unlimited real renders, 14 caption styles, 14 music tracks, Whisper transcript, compilation, <a href="/tools">26+ converters</a>. No signup, no watermark.</p></div>
+          <div class="step-card"><span class="num">₹25/mo</span><h3>Explorer · 400 credits</h3><p>Planned · Credits expire nahi honge, kabhi bhi cancel kar sakte ho. Payment gateway + account system connect hone par active hoga.</p></div>
+          <div class="step-card"><span class="num">₹55/mo</span><h3>Explorer 3× · 1,200 credits</h3><p>Planned · 3× render quota, same never-expire aur cancel-anytime policy.</p></div>
+          <div class="step-card"><span class="num">₹250/mo</span><h3>Starter 10× · 4,000 credits</h3><p>Planned · High-volume creators ke liye. Optional rewarded ads (4 ads → 80 credits) bhi isi account layer ke saath aayenge.</p></div>
         </div>
       </div>
     </section>

@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="hi" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>All Tools & Converters — Clipzy Studio</title>
+<meta name="description" content="Free online video tools: 9:16 converters for Twitch, Kick, YouTube, Podcast, Twitter, Facebook, Instagram, TikTok; 70+ language transcription, animated captions, auto reframe, split-screen, voiceover, compilation and royalty-free music." />
+<link rel="canonical" href="https://clipzy-studio-bxp9.onrender.com/tools" />
+<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+<link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+<header class="topbar">
+  <div class="wrap topbar-inner">
+    <a class="brand" href="/">Clipzy<span>Studio</span></a>
+    <nav class="nav">
+      <a href="/">Studio</a>
+      <a href="/tools">All Tools</a>
+      <a href="/#how">Kaise chalta hai</a>
+      <a href="/#faq">FAQ</a>
+    </nav>
+    <div class="top-actions">
+      <button class="icon-btn" id="themeToggle" title="Light / Dark">◐</button>
+      <a class="btn btn-dark btn-sm" href="/">+ New Project</a>
+    </div>
+  </div>
+</header>
+
+<section class="tools-hero">
+  <div class="wrap">
+    <div class="pill"><span class="pulse"></span> 100% real ffmpeg + Whisper processing</div>
+    <h1>Sab tools, <span class="grad">ek hi studio mein</span></h1>
+    <p class="sub">Koi signup nahi, koi forced watermark nahi. Koi bhi tool dabao → source link/file daalo → asli MP4 ya transcript download karo.</p>
+  </div>
+</section>
+
+<div class="wrap" style="padding-bottom:70px">
+  <div class="cat-head">🔄 Platform Converters (Long / Short → Vertical 9:16)</div>
+  <p class="muted" style="margin:0">Har converter source URL ko 9:16 vertical reel mein reframe karta hai, auto captions + safe zones + optional music ke saath.</p>
+  <div class="tool-grid" id="converterGrid"></div>
+
+  <div class="cat-head">📝 Transcription & Subtitles</div>
+  <div class="tool-grid">
+    <a class="tool-card" href="/?tool=transcribe&src=youtube"><span>🎙</span><b>Transcribe a YouTube Video</b><span>Whisper 70+ languages → .txt / .srt / .vtt</span></a>
+    <a class="tool-card" href="/?tool=transcribe&src=youtube_live"><span>🔴</span><b>Transcribe a YouTube Livestream</b><span>Stream URL ya recording se timed words</span></a>
+    <a class="tool-card" href="/?tool=transcribe&src=twitch"><span>🎮</span><b>Transcribe a Twitch Video</b><span>VOD / clip transcript + export</span></a>
+    <a class="tool-card" href="/?tool=transcribe&src=podcast"><span>🎧</span><b>Podcast Transcription</b><span>MP3/WAV upload ya audio URL</span></a>
+    <a class="tool-card" href="/?tool=transcribe&src=audio"><span>🔊</span><b>Audio to Text / Video to Text</b><span>Hindi, English, Spanish, French, German, Arabic...</span></a>
+    <a class="tool-card" href="/?tool=captions"><span>💬</span><b>Auto Subtitle Generator</b><span>14 animated styles · burn into MP4</span></a>
+    <a class="tool-card" href="/?tool=captions&preset=hormozi"><span>🔥</span><b>Hormozi Style Captions</b><span>Bold green highlight word-pop</span></a>
+    <a class="tool-card" href="/?tool=captions&preset=mrbeast"><span>⚡</span><b>MrBeast Style Captions</b><span>Big uppercase punch captions</span></a>
+    <a class="tool-card" href="/?tool=captions&to=tiktok"><span>📱</span><b>Add Captions to TikTok</b><span>No watermark · safe zone placement</span></a>
+    <a class="tool-card" href="/?tool=captions&to=reels"><span>📸</span><b>Add Captions to Instagram Reels</b><span>Safe placement, hardcoded export</span></a>
+  </div>
+
+  <div class="cat-head">✂️ Reframing, Editing & Repackaging</div>
+  <div class="tool-grid">
+    <a class="tool-card" href="/?tool=reframe"><span>🎯</span><b>Auto Reframe / Crop to 9:16</b><span>Active speaker tracking + 1:1 / 16:9</span></a>
+    <a class="tool-card" href="/?tool=split"><span>🪟</span><b>Split-Screen & Reaction Maker</b><span>Main + reaction cam two-box vertical</span></a>
+    <a class="tool-card" href="/?tool=voiceover"><span>🎙</span><b>Add Voiceover to Video</b><span>Chrome mic record + auto ducking + captions</span></a>
+    <a class="tool-card" href="/?tool=compile"><span>🎞</span><b>Compilation / Supercuts</b><span>Stitch selected clips with Whip / Punch / Glitch</span></a>
+    <a class="tool-card" href="/?tool=cut"><span>✂️</span><b>Cut & Clip / Trim</b><span>Exact start–end seconds, speed, hook</span></a>
+    <a class="tool-card" href="/?tool=brand"><span>🖼</span><b>Brand Kit & Canvas</b><span>Logo, solid color, custom background image</span></a>
+  </div>
+
+  <div class="cat-head">🚀 Viral Workflow & Publishing</div>
+  <div class="tool-grid">
+    <a class="tool-card" href="/?tool=viral"><span>🚀</span><b>Viral Caption Pack & Angles</b><span>Hook, title, Hinglish description, hashtags</span></a>
+    <a class="tool-card" href="/?tool=competitors"><span>📊</span><b>Competitor Trend Analyzer</b><span>Keywords, hashtags, ideal length</span></a>
+    <a class="tool-card" href="/publish-setup"><span>📤</span><b>Official Social Auto-Post</b><span>YouTube / Instagram / TikTok / X OAuth setup</span></a>
+    <a class="tool-card" href="/api/music"><span>🎵</span><b>AI Music Library (14 tracks)</b><span>Cinematic, Synth, Piano, Orchestral, Ambient...</span></a>
+  </div>
+</div>
+
+<footer class="footer"><div class="wrap">Clipzy Studio · Free, real video processing · <a href="/">Open Studio</a></div></footer>
+<script>
+const saved=localStorage.getItem('clipzy-theme'); if(saved)document.documentElement.dataset.theme=saved;
+document.getElementById('themeToggle').onclick=()=>{const n=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=n;localStorage.setItem('clipzy-theme',n)};
+const SOURCES=[['twitch','Twitch'],['kick','Kick'],['youtube','YouTube'],['youtube_live','YouTube Live'],['podcast','Podcast'],['twitter','Twitter / X'],['facebook','Facebook'],['instagram','Instagram'],['youtube_shorts','YouTube Shorts'],['tiktok','TikTok']];
+const TARGETS=[['tiktok','TikTok'],['shorts','YouTube Shorts'],['reels','Instagram Reels']];
+document.getElementById('converterGrid').innerHTML = SOURCES.flatMap(([s,sn])=>
+  TARGETS.filter(([t])=>!(s==='instagram'&&t==='reels')&&!(s==='youtube_shorts'&&t==='shorts')&&!(s==='tiktok'&&t==='tiktok'))
+    .map(([t,tn])=>`<a class="tool-card" href="/?src=${s}&to=${t}"><span>🔄</span><b>${sn} → ${tn}</b><span>9:16 vertical + auto captions + MP4</span></a>`)
+).join('');
+</script>
+</body>
+</html>

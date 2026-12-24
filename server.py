@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parent
 WEB = ROOT / "web"
 DATA = Path(os.environ.get("CLIPZY_DATA", str(Path(os.environ.get("TMPDIR", "/tmp")) / "clipzy-studio-data")))
 DATA.mkdir(parents=True, exist_ok=True)
-MUSIC_DIR = DATA / "music"
+MUSIC_DIR = ROOT / "music_assets" if (ROOT / "music_assets").is_dir() else DATA / "music"
 COOKIES_FILE = DATA / "youtube_cookies.txt"
 OWNER_KEY = os.environ.get("CLIPZY_OWNER_KEY", "")
 
@@ -123,10 +123,12 @@ def download_job(pid: str, pdir: Path, url: str):
     update(pid, status="error", error=last_err or "Video download failed (link may be private or blocked)")
 
 
-def analyze_job(pid: str, pdir: Path, src: Path, clip_len: float = 25.0, max_clips: int = 6):
+def analyze_job(pid: str, pdir: Path, src: Path, clip_len: float = 25.0, max_clips: int = 6,
+                section_from: float = 0.0, section_to: float | None = None):
     update(pid, status="analyzing", stage="Reading audio energy & visual motion...", progress=78, source=src.name)
     try:
-        result = pipeline.analyze(src, clip_len=clip_len, max_clips=max_clips)
+        result = pipeline.analyze(src, clip_len=clip_len, max_clips=max_clips,
+                                  section_from=section_from, section_to=section_to)
         title = PROJECTS[pid].get("title") or src.stem
         # Try reading yt-dlp title from info json if present
         info = pdir / "source.info.json"
@@ -164,6 +166,9 @@ def render_job(job_id: str, pid: str, pdir: Path, src: Path, settings: dict):
         music_id = settings.get("music_id") or ""
         music_path = MUSIC_DIR / f"{music_id}.wav" if music_id and re.fullmatch(r"[a-z0-9_]+", music_id) else None
         logo_path = pdir / "logo.png" if (pdir / "logo.png").exists() else None
+        def extra(name):
+            f = pdir / name
+            return f if f.is_file() else None
         pipeline.render_clip(
             src, out,
             start=float(settings.get("start", 0)), end=float(settings.get("end", 20)),
@@ -175,23 +180,45 @@ def render_job(job_id: str, pid: str, pdir: Path, src: Path, settings: dict):
             position=float(settings.get("position", 0.78)),
             speed=float(settings.get("speed", 1.0)),
             bg=str(settings.get("bg", "blur")),
+            bg_color=str(settings.get("bg_color", ""))[:20],
+            bg_image=extra("bg_image.png") or extra("bg_image.jpg"),
+            reaction=extra("reaction.mp4") or extra("reaction.webm"),
+            voiceover=extra("voiceover.wav") or extra("voiceover.webm") or extra("voiceover.mp3"),
             music=music_path if music_path and music_path.exists() else None,
             music_volume=float(settings.get("music_volume", 0.22)),
             hook=str(settings.get("hook", ""))[:100],
             logo=logo_path,
             progress_cb=prog,
         )
+        thumb = pdir / f"thumb_{job_id}.jpg"
+        pipeline.thumbnail(src, float(settings.get("start", 0)) + 1.0, thumb)
         pack = viral.generate(
             PROJECTS[pid].get("words") or [],
             moment=next((m for m in PROJECTS[pid].get("moments", [])
                          if abs(float(m.get("start", 0)) - float(settings.get("start", 0))) < 1.5), None),
             title=PROJECTS[pid].get("title", ""),
             start=float(settings.get("start", 0)), end=float(settings.get("end", 20)),
+            extra_hashtags=settings.get("hashtags") or [],
         )
         with LOCK:
             JOBS[job_id].update(status="done", progress=100, stage="Ready",
                                 url=f"/api/output/{pid}/{out.name}", filename=out.name,
+                                thumbnail=f"/api/output/{pid}/{thumb.name}" if thumb.is_file() else "",
                                 viral=pack)
+    except Exception as e:
+        with LOCK:
+            JOBS[job_id].update(status="error", error=str(e)[:600])
+
+
+def compile_job(job_id: str, files: list[Path], transition: str, out: Path, pid: str):
+    try:
+        with LOCK:
+            JOBS[job_id]["status"] = "rendering"
+            JOBS[job_id]["stage"] = "Stitching clips with transitions..."
+        pipeline.compile_clips(files, out, transition=transition)
+        with LOCK:
+            JOBS[job_id].update(status="done", progress=100, stage="Ready",
+                                url=f"/api/output/{pid}/{out.name}", filename=out.name)
     except Exception as e:
         with LOCK:
             JOBS[job_id].update(status="error", error=str(e)[:600])
@@ -228,13 +255,13 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             return {}
 
-    def _stream(self, path: Path, download_name: str = ""):
+    def _stream(self, path: Path, download_name: str = "", extra_headers: dict | None = None):
         if not path.exists() or not path.is_file():
             return self._json({"error": "Not found"}, 404)
-        ctype = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+        ctype = (extra_headers or {}).get("Content-Type") or mimetypes.guess_type(path.name)[0] or "application/octet-stream"
         size = path.stat().st_size
         rng = self.headers.get("Range")
-        extra = {"Accept-Ranges": "bytes"}
+        extra = {"Accept-Ranges": "bytes", **(extra_headers or {})}
         if download_name:
             extra["Content-Disposition"] = f'attachment; filename="{download_name}"'
         if rng:
@@ -319,7 +346,29 @@ class Handler(BaseHTTPRequestHandler):
         if len(parts) == 2 and parts[0] == "media":
             pdir = DATA / parts[1]
             src = find_source(pdir)
-            return self._stream(src) if src else self._json({"error": "No source"}, 404)
+            if not src:
+                return self._json({"error": "No source"}, 404)
+            dl = qs.get("download", ["0"])[0] == "1"
+            mime = mimetypes.guess_type(src.name)[0] or "video/mp4"
+            return self._stream(src, f"clipzy-source-{parts[1]}{src.suffix}" if dl else "",
+                                {"Content-Type": mime} if dl else None)
+        if len(parts) == 2 and parts[0] == "export":
+            pdir = DATA / parts[1]
+            if not pdir.exists():
+                return self._json({"error": "Not found"}, 404)
+            words = load_json(pdir, "words.json", [])
+            fmt = qs.get("format", ["srt"])[0].lower()
+            if fmt not in ("srt", "vtt", "txt"):
+                fmt = "srt"
+            start = float(qs.get("start", ["0"])[0] or 0)
+            end_q = qs.get("end", [""])[0]
+            end = float(end_q) if end_q else None
+            text = pipeline.export_subtitles(words, fmt, start, end)
+            data = text.encode("utf-8")
+            return self._send(200, data, "text/plain; charset=utf-8",
+                              {"Content-Disposition": f'attachment; filename="clipzy-transcript-{parts[1]}.{fmt}"'})
+        if len(parts) == 2 and parts[0] == "bookmarks":
+            return self._json({"ids": load_json(DATA / parts[1], "bookmarks.json", [])})
         if len(parts) == 3 and parts[0] == "thumb":
             f = DATA / parts[1] / parts[2]
             if f.parent.parent == DATA and f.is_file():
@@ -372,7 +421,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"error": "Unknown platform"}, 400)
             pid = re.sub(r"[^a-f0-9]", "", str(body.get("pid", "")))
             fname = str(body.get("filename", ""))
-            f = DATA / pid / fname if pid and re.fullmatch(r"clip_[a-f0-9]+\.mp4", fname) else None
+            f = DATA / pid / fname if pid and re.fullmatch(r"(clip|mix)_[a-f0-9]+\.mp4", fname) else None
             if not f or not f.is_file() or f.parent.parent != DATA:
                 return self._json({"error": "Rendered MP4 not found — pehle clip render karo"}, 404)
             try:
@@ -406,7 +455,8 @@ class Handler(BaseHTTPRequestHandler):
                 moment = next((m for m in moments if abs(float(m.get("start", 0)) - start) < 1.5), None)
             return self._json(viral.generate(words, moment=moment,
                                              title=body.get("title") or proj.get("title", ""),
-                                             start=start, end=end))
+                                             start=start, end=end,
+                                             extra_hashtags=body.get("hashtags") or []))
 
         if p == ["cookies"]:
             body = self._json_body()
@@ -433,7 +483,8 @@ class Handler(BaseHTTPRequestHandler):
         if p == ["upload"]:
             name = unquote(self.headers.get("X-Filename", "video.mp4"))
             ext = Path(name).suffix.lower()
-            if ext not in {".mp4", ".mov", ".webm", ".mkv", ".m4v", ".avi"}:
+            if ext not in {".mp4", ".mov", ".webm", ".mkv", ".m4v", ".avi",
+                           ".mp3", ".wav", ".m4a", ".aac", ".ogg"}:
                 ext = ".mp4"
             pid, pdir = new_project()
             src = pdir / ("source" + ext)
@@ -445,6 +496,29 @@ class Handler(BaseHTTPRequestHandler):
             threading.Thread(target=analyze_job, args=(pid, pdir, src), daemon=True).start()
             return self._json({"id": pid, "status": "analyzing"})
 
+        if len(p) == 2 and p[0] == "extra":
+            # Secondary asset: reaction.mp4, voiceover.wav/webm/mp3, bg_image.png/jpg
+            pid = p[1]
+            pdir = DATA / pid
+            if not pdir.exists():
+                return self._json({"error": "Not found"}, 404)
+            name = Path(unquote(self.headers.get("X-Filename", ""))).name
+            if name == "reaction.mp4":
+                target = "reaction.mp4"
+            elif name.startswith("voiceover"):
+                target = "voiceover" + Path(name).suffix.lower()
+            elif name.startswith("bg_image"):
+                target = "bg_image" + Path(name).suffix.lower()
+            elif name == "logo.png":
+                target = "logo.png"
+            else:
+                return self._json({"error": "Allowed: reaction.mp4, voiceover.*, bg_image.*, logo.png"}, 400)
+            data = self._body()
+            if not data or len(data) > 80_000_000:
+                return self._json({"error": "File empty or >80MB"}, 400)
+            (pdir / target).write_bytes(data)
+            return self._json({"ok": True, "file": target})
+
         if len(p) >= 2 and p[0] == "analyze":
             pid = p[1]
             pdir = DATA / pid
@@ -452,8 +526,11 @@ class Handler(BaseHTTPRequestHandler):
             if not src:
                 return self._json({"error": "Source missing"}, 404)
             body = self._json_body()
+            sec_to = body.get("section_to")
             threading.Thread(target=analyze_job, args=(pid, pdir, src,
-                float(body.get("clip_len", 25)), int(body.get("max_clips", 6))), daemon=True).start()
+                float(body.get("clip_len", 25)), int(body.get("max_clips", 6)),
+                float(body.get("section_from", 0)),
+                float(sec_to) if sec_to not in (None, "") else None), daemon=True).start()
             return self._json({"ok": True})
 
         if len(p) == 2 and p[0] == "transcript":
@@ -481,7 +558,8 @@ class Handler(BaseHTTPRequestHandler):
             body = self._json_body()
             try:
                 with ASR_LOCK:
-                    words = transcribe.transcribe(src, max_seconds=float(body.get("max_seconds", 600)))
+                    words = transcribe.transcribe(src, max_seconds=float(body.get("max_seconds", 600)),
+                                                  language=str(body.get("lang") or ""))
             except Exception as e:
                 return self._json({"error": "Whisper failed: " + str(e)[:200]}, 500)
             if not words:
@@ -489,6 +567,40 @@ class Handler(BaseHTTPRequestHandler):
             save_json(pdir, "words.json", words)
             update(pid, words=words)
             return self._json({"count": len(words), "words": words[:20]})
+
+        if len(p) == 2 and p[0] == "bookmarks":
+            pid = p[1]
+            pdir = DATA / pid
+            if not pdir.exists():
+                return self._json({"error": "Not found"}, 404)
+            body = self._json_body()
+            ids = [str(x) for x in (body.get("ids") or [])][:50]
+            save_json(pdir, "bookmarks.json", ids)
+            return self._json({"ids": ids})
+
+        if p == ["compile"]:
+            body = self._json_body()
+            items = body.get("files") or []
+            files = []
+            for it in items[:12]:
+                pid = re.sub(r"[^a-f0-9]", "", str(it.get("pid", "")))
+                fname = str(it.get("filename", ""))
+                if pid and re.fullmatch(r"(clip|mix)_[a-f0-9]+\.mp4", fname):
+                    f = DATA / pid / fname
+                    if f.is_file() and f.parent.parent == DATA:
+                        files.append(f)
+            if len(files) < 2:
+                return self._json({"error": "Compilation ke liye 2+ rendered clips select karo"}, 400)
+            out_pid = files[0].parent.name
+            job_id = uuid.uuid4().hex[:8]
+            out = files[0].parent / f"mix_{job_id}.mp4"
+            with LOCK:
+                JOBS[job_id] = {"id": job_id, "project": out_pid, "status": "queued",
+                                "progress": 0, "stage": "Queued"}
+            threading.Thread(target=compile_job,
+                             args=(job_id, files, str(body.get("transition", "fade")), out, out_pid),
+                             daemon=True).start()
+            return self._json({"job": job_id})
 
         if len(p) == 2 and p[0] == "render":
             pid = p[1]

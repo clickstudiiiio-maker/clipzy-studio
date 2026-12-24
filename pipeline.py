@@ -103,12 +103,15 @@ def subject_x(path: Path, start: float, end: float, target_w: int, target_h: int
     return xs[len(xs) // 2]  # median subject position 0..1
 
 
-def analyze(source: Path, clip_len: float = 25.0, max_clips: int = 6) -> dict:
+def analyze(source: Path, clip_len: float = 25.0, max_clips: int = 6,
+            section_from: float = 0.0, section_to: float | None = None) -> dict:
     """Find real high-energy / high-motion moments and generate real thumbnails."""
     meta = probe(source)
     dur = meta["duration"]
     if dur <= 0:
         raise RuntimeError("Video duration could not be read")
+    lo = max(0.0, min(dur - 0.5, float(section_from or 0)))
+    hi = min(dur, float(section_to)) if section_to and float(section_to) > lo else dur
     e_step, v_step = 0.25, 0.5
     energy = audio_energy(source, e_step)
     motion = visual_motion(source, 1.0 / v_step)
@@ -116,6 +119,9 @@ def analyze(source: Path, clip_len: float = 25.0, max_clips: int = 6) -> dict:
         energy = [0.0] * max(1, int(dur / e_step))
     if not motion:
         motion = [0.0] * max(1, int(dur / v_step))
+    # Normalize over the requested window so section scans stay sensitive
+    e_lo, e_hi = int(lo / e_step), max(int(lo / e_step) + 1, min(len(energy), int(hi / e_step) + 1))
+    m_lo, m_hi = int(lo / v_step), max(int(lo / v_step) + 1, min(len(motion), int(hi / v_step) + 1))
 
     def at(arr, step, t):
         i = max(0, min(len(arr) - 1, int(t / step)))
@@ -127,17 +133,21 @@ def analyze(source: Path, clip_len: float = 25.0, max_clips: int = 6) -> dict:
         hi = s[int(len(s) * 0.92)] if s else 0
         return [min(1.0, v / max(hi, 1e-6)) for v in arr]
 
-    ne, nm = norm(energy), norm(motion)
+    ne, nm = norm(energy[e_lo:e_hi]), norm(motion[m_lo:m_hi])
     smooth = [sum(ne[max(0, i - 2):i + 3]) / len(ne[max(0, i - 2):i + 3]) for i in range(len(ne))]
 
-    length = min(clip_len, dur)
+    def at_local(arr, step, t):
+        i = max(0, min(len(arr) - 1, int((t - lo) / step)))
+        return arr[i]
+
+    length = min(clip_len, hi - lo)
     stride = max(2.0, length / 4)
     candidates = []
-    t = 0.0
-    while t + length <= dur + 0.1:
-        end = min(dur, t + length)
-        e_vals = [at(smooth, e_step, x) for x in [t + i * 0.5 for i in range(int(length / 0.5))]]
-        m_vals = [at(nm, v_step, x) for x in [t + i * 0.5 for i in range(int(length / 0.5))]]
+    t = lo
+    while t + length <= hi + 0.1:
+        end = min(hi, t + length)
+        e_vals = [at_local(smooth, e_step, x) for x in [t + i * 0.5 for i in range(int(length / 0.5))]]
+        m_vals = [at_local(nm, v_step, x) for x in [t + i * 0.5 for i in range(int(length / 0.5))]]
         mean_e = sum(e_vals) / max(1, len(e_vals))
         peak_e = max(e_vals) if e_vals else 0
         mean_m = sum(m_vals) / max(1, len(m_vals))
@@ -201,6 +211,8 @@ STYLES = {
     "darkcard":   {"font": "Droid Sans",      "size": 40, "color": "&H00FFFFFF", "hl": "&H00FFFFFF", "outline": 2, "mode": "pill",     "words": 3, "bold": 0, "band": True},
     "typewriter": {"font": "Cutive Mono",     "size": 36, "color": "&H00FFFFFF", "hl": "&H0000FF66", "outline": 1, "mode": "highlight","words": 3, "bold": 0, "band": True},
     "bounce":     {"font": "Coming Soon",     "size": 50, "color": "&H00FFFFFF", "hl": "&H00B347FF", "outline": 4, "mode": "pill",     "words": 3, "bold": -1},
+    "hormozi":    {"font": "MiSans Latin",    "size": 56, "color": "&H00FFFFFF", "hl": "&H0016D700", "outline": 5, "mode": "highlight","words": 3, "bold": -1},
+    "mrbeast":    {"font": "MiSans Latin",    "size": 62, "color": "&H00FFFFFF", "hl": "&H0014D6FF", "outline": 6, "mode": "oneword",  "words": 1, "bold": -1},
 }
 
 
@@ -306,8 +318,10 @@ def render_clip(source: Path, out: Path, *, start: float, end: float,
                 focus: float = 0.5, hl_color: str = "", position: float = 0.78,
                 speed: float = 1.0, bg: str = "blur", music: Path | None = None,
                 music_volume: float = 0.22, hook: str = "", logo: Path | None = None,
+                bg_color: str = "", bg_image: Path | None = None,
+                reaction: Path | None = None, voiceover: Path | None = None,
                 progress_cb=None) -> Path:
-    """Render a real MP4 clip with smart crop, blurred background, ASS captions and music."""
+    """Render a real MP4 clip: smart crop, split-screen, captions, music, voiceover."""
     meta = probe(source)
     W, H = meta["width"], meta["height"]
     out_w, out_h = {"9-16": (540, 960), "1-1": (720, 720), "16-9": (960, 540)}.get(ratio, (540, 960))
@@ -318,35 +332,89 @@ def render_clip(source: Path, out: Path, *, start: float, end: float,
 
     report(0.05)
     dur = max(0.5, end - start)
-    # Filter complex: split source into background (blurred/fill) and foreground (cropped)
-    if out_w / out_h > W / H:
-        crop_w, crop_h = W, int(W * out_h / out_w)
-        crop_h = min(H, max(2, crop_h - crop_h % 2))
-        crop_w = min(W, int(crop_h * out_w / out_h))
-        crop_w -= crop_w % 2
-    else:
-        crop_h, crop_w = H, int(H * out_w / out_h)
-        crop_w = min(W, max(2, crop_w - crop_w % 2))
-        crop_h = min(H, int(crop_w * out_h / out_w))
-        crop_h -= crop_h % 2
-    max_x, max_y = max(0, W - crop_w), max(0, H - crop_h)
-    cx = int(max_x * min(1.0, max(0.0, focus)))
-    cy = max_y // 2
+    cmd = [FFMPEG, "-y", "-v", "error", "-ss", f"{max(0, start):.3f}", "-t", f"{dur:.3f}", "-i", str(source)]
+    next_idx = 1
 
-    if bg == "solid":
-        bg_filter = f"color=c=0x111114:s={out_w}x{out_h}:r=30[bg]"
-    else:
-        sigma = 18 if bg == "video" else 22
-        bg_filter = (f"[0:v]scale={out_w}:{out_h}:force_original_aspect_ratio=increase,"
-                     f"crop={out_w}:{out_h},gblur=sigma={sigma},eq=brightness=-0.10[bg]")
+    def add_input(path: Path | None, loop: bool = False, stream: bool = False):
+        nonlocal next_idx, cmd
+        if not path or not path.exists():
+            return None
+        idx = next_idx
+        next_idx += 1
+        if loop:
+            cmd += ["-loop", "1"]
+        if stream:
+            cmd += ["-stream_loop", "-1"]
+        cmd += ["-i", str(path)]
+        return idx
 
-    if ratio == "16-9" and W / H >= 1.5:
-        fg = (f"[0:v]scale={out_w}:{out_h}:force_original_aspect_ratio=decrease,"
-              f"pad={out_w}:{out_h}:(ow-iw)/2:(oh-ih)/2:color=0x000000[fg]")
-    else:
-        fg = f"[0:v]crop={crop_w}:{crop_h}:{cx}:{cy},scale={out_w}:{out_h}[fg]"
+    logo_idx = add_input(logo, loop=True)
+    music_idx = add_input(music, stream=True)
+    bgimg_idx = add_input(bg_image, loop=True)
+    reaction_idx = add_input(reaction, stream=True)
+    voice_idx = add_input(voiceover)
 
-    filters = [bg_filter, fg, "[bg][fg]overlay=(W-w)/2:(H-h)/2[base]"]
+    filters = []
+    audio_only = W <= 0 or H <= 0
+    split = reaction_idx is not None and ratio == "9-16"
+    cap_pos = 0.54 if split else position
+
+    if audio_only:
+        # Audio file → real animated waveform video canvas
+        canvas_col = (bg_color or "#151226").lstrip("#")
+        wf = f"[0:a]showwaves=s={out_w}x240:mode=cline:colors=0x8B5CF6|0xFF5C8A:rate=30[wave]"
+        filters.append(wf)
+        filters.append(f"color=c=0x{canvas_col}:s={out_w}x{out_h}:r=30[bg]")
+        filters.append("[bg][wave]overlay=0:(H-h)/2[base]")
+    else:
+        if split:
+            # reaction layout uses stacked frames, no backdrop needed
+            bg_filter = None
+        elif bgimg_idx is not None:
+            bg_filter = (f"[{bgimg_idx}:v]scale={out_w}:{out_h}:force_original_aspect_ratio=increase,"
+                         f"crop={out_w}:{out_h}[bg]")
+        elif bg == "solid":
+            col = (bg_color or "#111114").lstrip("#")
+            bg_filter = f"color=c=0x{col}:s={out_w}x{out_h}:r=30[bg]"
+        else:
+            sigma = 18 if bg == "video" else 22
+            bg_filter = (f"[0:v]scale={out_w}:{out_h}:force_original_aspect_ratio=increase,"
+                         f"crop={out_w}:{out_h},gblur=sigma={sigma},eq=brightness=-0.10[bg]")
+        if bg_filter:
+            filters.append(bg_filter)
+
+        # Compute crop for the foreground subject
+        top_h = int(out_h * 0.6) // 2 * 2 if split else out_h
+        target_ratio = out_w / top_h
+        if target_ratio > W / H:
+            crop_w, crop_h = W, int(W / target_ratio)
+            crop_h = min(H, max(2, crop_h - crop_h % 2))
+            crop_w = min(W, int(crop_h * target_ratio))
+            crop_w -= crop_w % 2
+        else:
+            crop_h, crop_w = H, int(H * target_ratio)
+            crop_w = min(W, max(2, crop_w - crop_w % 2))
+            crop_h = min(H, int(crop_w / target_ratio))
+            crop_h -= crop_h % 2
+        max_x, max_y = max(0, W - crop_w), max(0, H - crop_h)
+        cx = int(max_x * min(1.0, max(0.0, focus)))
+        cy = max_y // 2
+
+        if ratio == "16-9" and W / H >= 1.5:
+            fg = (f"[0:v]scale={out_w}:{top_h}:force_original_aspect_ratio=decrease,"
+                  f"pad={out_w}:{top_h}:(ow-iw)/2:(oh-ih)/2:color=0x000000[fg]")
+        else:
+            fg = f"[0:v]crop={crop_w}:{crop_h}:{cx}:{cy},scale={out_w}:{top_h}[fg]"
+        filters.append(fg)
+
+        if split:
+            bot_h = out_h - top_h
+            filters.append(f"[{reaction_idx}:v]fps=30,scale={out_w}:{bot_h}:force_original_aspect_ratio=increase,"
+                           f"crop={out_w}:{bot_h}[rx]")
+            filters.append(f"[fg][rx]vstack=inputs=2[base]")
+        else:
+            filters.append("[bg][fg]overlay=(W-w)/2:(H-h)/2[base]")
+
     last = "base"
     if speed != 1.0:
         filters.append(f"[{last}]setpts=PTS/{speed},fps=30[spd]")
@@ -354,40 +422,37 @@ def render_clip(source: Path, out: Path, *, start: float, end: float,
 
     ass_path = out.parent / f"{out.stem}.ass"
     if words:
-        ass_path.write_text(build_ass(words, start, end, style, out_w, out_h, hl_color, position, hook), encoding="utf-8")
+        ass_path.write_text(build_ass(words, start, end, style, out_w, out_h, hl_color, cap_pos, hook), encoding="utf-8")
         escaped = str(ass_path).replace("\\", "/").replace(":", "\\:")
         filters.append(f"[{last}]ass='{escaped}'[cap]")
         last = "cap"
 
-    cmd = [FFMPEG, "-y", "-v", "error", "-ss", f"{max(0, start):.3f}", "-t", f"{dur:.3f}", "-i", str(source)]
-    logo_idx = None
-    if logo and logo.exists():
-        logo_idx = 1
-        cmd += ["-loop", "1", "-i", str(logo)]
-    music_idx = None
-    if music and music.exists():
-        music_idx = 2 if logo_idx is not None else 1
-        cmd += ["-stream_loop", "-1", "-i", str(music)]
-
     if logo_idx is not None:
-        filters.append(f"[{last}][{logo_idx}:v]overlay=W-w-20:20:alpha=0.85[lg]")
+        filters.append(f"[{logo_idx}:v]scale=120:-1[lgscale]")
+        filters.append(f"[{last}][lgscale]overlay=W-w-20:20:alpha=0.85[lg]")
         last = "lg"
 
-    mix_parts = []
+    mix = []
+    main_gain = "0.25" if voice_idx is not None else "0.85"
     if meta["has_audio"]:
         a_chain = f"atempo={min(2.0, max(0.5, speed))}," if speed != 1.0 else ""
-        if music_idx is not None:
-            mix_parts.append(f"[0:a]{a_chain}volume=0.85[a0]")
-            mix_parts.append(f"[{music_idx}:a]volume={music_volume}[m]")
-            mix_parts.append("[a0][m]amix=inputs=2:duration=first[aout]")
-        else:
-            mix_parts.append(f"[0:a]{a_chain}anull[aout]")
-    elif music_idx is not None:
-        mix_parts.append(f"[{music_idx}:a]volume={music_volume}[aout]")
+        mix.append(f"[0:a]{a_chain}volume={main_gain}[a0]")
+    if music_idx is not None:
+        mg = music_volume * (0.5 if voice_idx is not None else 1.0)
+        mix.append(f"[{music_idx}:a]volume={mg:.3f}[m]")
+    if voice_idx is not None:
+        mix.append(f"[{voice_idx}:a]volume=1.15[v]")
+    if len(mix) >= 2:
+        ins = "".join(f"[{t}]" for t in ("a0" if meta["has_audio"] else None,
+                                        "m" if music_idx is not None else None,
+                                        "v" if voice_idx is not None else None) if t)
+        mix.append(f"{ins}amix=inputs={ins.count('[')}:duration=first:normalize=0[aout]")
+    elif mix:
+        mix.append(mix.pop().replace("[a0]", "[aout]").replace("[m]", "[aout]").replace("[v]", "[aout]"))
 
-    full_filter = ";".join(filters + mix_parts)
+    full_filter = ";".join(filters + mix)
     cmd += ["-filter_complex", full_filter, "-map", f"[{last}]"]
-    if mix_parts:
+    if mix:
         cmd += ["-map", "[aout]"]
     cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "128k", "-shortest", "-movflags", "+faststart", str(out)]
@@ -398,6 +463,90 @@ def render_clip(source: Path, out: Path, *, start: float, end: float,
     if p.returncode != 0:
         raise RuntimeError((p.stderr.decode("utf-8", "replace") or "ffmpeg render failed")[-1200:])
     return out
+
+
+# ---------------------------- Compilation / Supercuts ----------------------------
+XFADE = {"fade": "fade", "whip": "slideleft", "punch": "smoothleft", "glitch": "fadewhite", "none": ""}
+
+
+def compile_clips(clips: list[Path], out: Path, transition: str = "fade",
+                  target: tuple[int, int] = (540, 960)) -> Path:
+    """Stitch rendered clips into one highlight reel with real scene transitions."""
+    if not clips:
+        raise RuntimeError("Koi clip select nahi kiya")
+    if len(clips) == 1:
+        run([FFMPEG, "-y", "-v", "error", "-i", str(clips[0]), "-c", "copy", str(out)], check=True)
+        return out
+    cmd = [FFMPEG, "-y", "-v", "error"]
+    for c in clips:
+        cmd += ["-i", str(c)]
+    W, H = target
+    td = 0.4
+    xf = XFADE.get(transition, "fade")
+    filters = []
+    for i, c in enumerate(clips):
+        filters.append(f"[{i}:v]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
+                       f"fps=30,setsar=1,format=yuv420p[v{i}]")
+        filters.append(f"[{i}:a]aresample=48000,aformat=channel_layouts=stereo[a{i}]")
+    cur_v, cur_a, offset = "v0", "a0", 0.0
+    # Use ffprobe durations for xfade offsets
+    durs = [probe(c)["duration"] for c in clips]
+    for i in range(1, len(clips)):
+        offset = max(0.1, sum(durs[:i]) - td * i)
+        nv, na = f"vx{i}", f"ax{i}"
+        filters.append(f"[{cur_v}][v{i}]xfade=transition={xf}:duration={td}:offset={offset:.3f}[{nv}]")
+        filters.append(f"[{cur_a}][a{i}]acrossfade=d={td}[{na}]")
+        cur_v, cur_a = nv, na
+    cmd += ["-filter_complex", ";".join(filters), "-map", f"[{cur_v}]", "-map", f"[{cur_a}]",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(out)]
+    p = subprocess.run(cmd, capture_output=True)
+    if p.returncode != 0:
+        raise RuntimeError((p.stderr.decode("utf-8", "replace") or "Compilation failed")[-1200:])
+    return out
+
+
+def thumbnail(source: Path, t: float, out: Path) -> Path:
+    run([FFMPEG, "-y", "-v", "error", "-ss", f"{max(0, t):.2f}", "-i", str(source),
+         "-frames:v", "1", "-vf", "scale=540:-2", "-q:v", "3", str(out)], check=False)
+    return out
+
+
+# ---------------------------- Subtitle exports ----------------------------
+def export_subtitles(words: list[dict], fmt: str = "srt", start: float = 0.0,
+                     end: float | None = None) -> str:
+    """Export timed words as .srt, .vtt or plain .txt transcript."""
+    rel = [w for w in (words or [])
+           if w["end"] > start and (end is None or w["start"] < end)]
+    rel = [{"text": w["text"], "start": max(0.0, w["start"] - start),
+            "end": min(end - start if end is not None else 1e9, w["end"] - start)} for w in rel]
+    if fmt == "txt":
+        return " ".join(w["text"] for w in rel) + "\n"
+
+    def stamp(t, sep):
+        t = max(0.0, t)
+        h, m, s = int(t // 3600), int((t % 3600) // 60), t % 60
+        return f"{h:02d}:{m:02d}:{int(s):02d}{sep}{int((s % 1) * 1000):03d}"
+
+    group, lines = [], []
+    def flush(grp):
+        if not grp:
+            return
+        idx = len(lines) + 1
+        txt = " ".join(w["text"] for w in grp)
+        if fmt == "srt":
+            lines.append(f"{idx}\n{stamp(grp[0]['start'], ',')} --> {stamp(grp[-1]['end'], ',')}\n{txt}\n")
+        else:
+            lines.append(f"{stamp(grp[0]['start'], '.')} --> {stamp(grp[-1]['end'], '.')}\n{txt}\n")
+    for w in rel:
+        if group and w["start"] - group[-1]["end"] > 0.8:
+            flush(group); group = []
+        group.append(w)
+        if len(group) >= 8:
+            flush(group); group = []
+    flush(group)
+    head = "WEBVTT\n\n" if fmt == "vtt" else ""
+    return head + "\n".join(lines)
 
 
 # ---------------------------- Subtitle parsing ----------------------------

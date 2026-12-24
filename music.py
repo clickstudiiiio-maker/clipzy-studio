@@ -11,12 +11,20 @@ SR = 22050
 DURATION = 20.0
 
 TRACKS = {
-    "midnight_hype": {"name": "Midnight Hype", "mood": "Hype", "bpm": 128, "root": 110.0, "chords": [0, 3, 5, 7], "wave": "saw", "hat": 0.16},
-    "desi_bounce":   {"name": "Desi Bounce", "mood": "Desi / Fun", "bpm": 112, "root": 146.83, "chords": [0, 2, 5, 7], "wave": "tri", "hat": 0.12},
-    "podcast_intro": {"name": "Podcast Intro", "mood": "Clean / Talk", "bpm": 96, "root": 130.81, "chords": [0, 5, 7, 3], "wave": "sine", "hat": 0.05},
-    "cinematic":     {"name": "Cinematic Rise", "mood": "Storytelling", "bpm": 84, "root": 98.0, "chords": [0, 3, 7, 10], "wave": "tri", "hat": 0.03},
-    "lofi_chill":    {"name": "Lo-fi Chill", "mood": "Chill", "bpm": 88, "root": 123.47, "chords": [0, 3, 7, 10], "wave": "sine", "hat": 0.09},
-    "arcade_level":  {"name": "Arcade Level Up", "mood": "Gaming", "bpm": 140, "root": 164.81, "chords": [0, 4, 7, 12], "wave": "square", "hat": 0.18},
+    "midnight_hype": {"name": "Midnight Hype", "mood": "Hype", "category": "Electronic", "bpm": 128, "root": 110.0, "chords": [0, 3, 5, 7], "wave": "saw", "hat": 0.16},
+    "desi_bounce":   {"name": "Desi Bounce", "mood": "Desi / Fun", "category": "Electronic", "bpm": 112, "root": 146.83, "chords": [0, 2, 5, 7], "wave": "tri", "hat": 0.12},
+    "podcast_intro": {"name": "Podcast Intro", "mood": "Clean / Talk", "category": "Ambient", "bpm": 96, "root": 130.81, "chords": [0, 5, 7, 3], "wave": "sine", "hat": 0.05},
+    "cinematic":     {"name": "Cinematic Rise", "mood": "Storytelling", "category": "Cinematic", "bpm": 84, "root": 98.0, "chords": [0, 3, 7, 10], "wave": "tri", "hat": 0.03},
+    "lofi_chill":    {"name": "Lo-fi Chill", "mood": "Chill", "category": "Ambient", "bpm": 88, "root": 123.47, "chords": [0, 3, 7, 10], "wave": "sine", "hat": 0.09},
+    "arcade_level":  {"name": "Arcade Level Up", "mood": "Gaming", "category": "Synth", "bpm": 140, "root": 164.81, "chords": [0, 4, 7, 12], "wave": "square", "hat": 0.18},
+    "synth_drive":   {"name": "Synth Drive", "mood": "Retro / Neon", "category": "Synth", "bpm": 122, "root": 110.0, "chords": [0, 3, 7, 5], "wave": "saw", "hat": 0.10},
+    "docu_pulse":    {"name": "Documentary Pulse", "mood": "Narration", "category": "Documentary", "bpm": 100, "root": 116.54, "chords": [0, 5, 3, 7], "wave": "tri", "hat": 0.04},
+    "strings_soul":  {"name": "Strings Soul", "mood": "Emotional", "category": "Strings", "bpm": 76, "root": 130.81, "chords": [0, 7, 5, 3], "wave": "tri", "hat": 0.01},
+    "ambient_cloud": {"name": "Ambient Cloud", "mood": "Calm / Focus", "category": "Ambient", "bpm": 68, "root": 98.0, "chords": [0, 5, 10, 7], "wave": "sine", "hat": 0.0},
+    "electro_spark": {"name": "Electro Spark", "mood": "Energy", "category": "Electronic", "bpm": 132, "root": 123.47, "chords": [0, 5, 7, 3], "wave": "square", "hat": 0.15},
+    "piano_moment":  {"name": "Piano Moment", "mood": "Story / Reflection", "category": "Piano", "bpm": 80, "root": 174.61, "chords": [0, 7, 5, 3], "wave": "sine", "hat": 0.0},
+    "orch_epic":     {"name": "Orchestral Epic", "mood": "Grand / Trailer", "category": "Orchestral", "bpm": 90, "root": 87.31, "chords": [0, 3, 7, 10], "wave": "tri", "hat": 0.02},
+    "hormozi_hit":   {"name": "Hormozi Hit", "mood": "Punchy / Business", "category": "Cinematic", "bpm": 118, "root": 98.0, "chords": [0, 0, 5, 7], "wave": "saw", "hat": 0.12},
 }
 
 
@@ -27,7 +35,9 @@ def ensure_tracks(folder: Path) -> list[dict]:
         p = folder / f"{key}.wav"
         if not p.exists():
             _generate(p, cfg)
-        out.append({"id": key, "name": cfg["name"], "mood": cfg["mood"], "bpm": cfg["bpm"], "url": f"/api/music/{key}.wav"})
+        out.append({"id": key, "name": cfg["name"], "mood": cfg["mood"],
+                    "category": cfg.get("category", "Cinematic"), "bpm": cfg["bpm"],
+                    "url": f"/api/music/{key}.wav"})
     return out
 
 

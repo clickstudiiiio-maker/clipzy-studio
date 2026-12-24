@@ -30,7 +30,7 @@ def _model_files() -> tuple[Path, Path, Path]:
     )
 
 
-def _recognizer():
+def _recognizer(language: str = ""):
     global _RECOGNIZER, _AVAILABLE
     if _RECOGNIZER is not None or _AVAILABLE is False:
         return _RECOGNIZER
@@ -44,7 +44,7 @@ def _recognizer():
         if not (enc.exists() and dec.exists() and tok.exists()):
             _AVAILABLE = False
             return None
-        lang = os.environ.get("CLIPZY_WHISPER_LANG") or ""
+        lang = language or os.environ.get("CLIPZY_WHISPER_LANG") or ""
         threads = int(os.environ.get("CLIPZY_WHISPER_THREADS", "2"))
         _RECOGNIZER = sherpa_onnx.OfflineRecognizer.from_whisper(
             encoder=str(enc), decoder=str(dec), tokens=str(tok),
@@ -79,8 +79,8 @@ def _pcm16(source: Path, max_seconds: float) -> tuple[int, list[float]]:
     return 16000, [v / 32768.0 for v in arr]
 
 
-def _decode(source: Path, max_seconds: float) -> list[dict]:
-    rec = _recognizer()
+def _decode(source: Path, max_seconds: float, language: str = "") -> list[dict]:
+    rec = _recognizer(language)
     if rec is None:
         raise RuntimeError("Whisper model not available on this device")
     sr, samples = _pcm16(source, max_seconds)
@@ -114,12 +114,12 @@ def _decode(source: Path, max_seconds: float) -> list[dict]:
     return words
 
 
-def transcribe(source: Path, max_seconds: float = 300.0) -> list[dict]:
+def transcribe(source: Path, max_seconds: float = 300.0, language: str = "") -> list[dict]:
     """Return timed words [{'text','start','end'}] from speech, in a worker process."""
     if not available():
         raise RuntimeError("Whisper model not available on this device")
     p = subprocess.run(
-        [sys.executable, str(Path(__file__).resolve()), str(source), str(max_seconds)],
+        [sys.executable, str(Path(__file__).resolve()), str(source), str(max_seconds), language or ""],
         capture_output=True, text=True, timeout=max(600, max_seconds + 300),
     )
     if p.returncode != 0:
@@ -128,4 +128,4 @@ def transcribe(source: Path, max_seconds: float = 300.0) -> list[dict]:
 
 
 if __name__ == "__main__":
-    print(json.dumps(_decode(Path(sys.argv[1]), float(sys.argv[2]))))
+    print(json.dumps(_decode(Path(sys.argv[1]), float(sys.argv[2]), sys.argv[3] if len(sys.argv) > 3 else "")))

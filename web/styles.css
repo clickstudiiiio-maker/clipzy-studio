@@ -90,6 +90,22 @@ button{cursor:pointer}
 .comp-report li{margin:2px 0}
 .comp-report a{color:var(--accent);text-decoration:none}
 .comp-report a:hover{text-decoration:underline}
+.moment-tools{margin:8px 0}
+.mini-select{padding:6px 9px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:12px;font-weight:600}
+.inline-field{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);font-weight:600}
+.vp-angles{margin:10px 0}
+.vp-angle{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:6px 0;font-size:12px;line-height:1.45}
+.vp-angle strong{display:block;color:var(--accent);font-size:11px;text-transform:uppercase;letter-spacing:.03em}
+.vp-angle button{margin-top:5px}
+.md-preview{background:var(--chip);border:1px solid var(--line);border-radius:10px;padding:12px;max-height:260px;overflow:auto;font-size:12px;white-space:pre-wrap;margin-top:8px}
+.tools-hero{padding:48px 20px;text-align:center;background:radial-gradient(circle at 50% 0%,color-mix(in srgb,var(--accent) 16%,transparent),transparent 65%)}
+.tools-hero h1{font-size:clamp(28px,5vw,46px);margin:10px 0}
+.tool-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px;margin-top:18px}
+.tool-card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;text-decoration:none;color:var(--ink);transition:transform .15s,border-color .15s;display:block}
+.tool-card:hover{transform:translateY(-2px);border-color:var(--accent)}
+.tool-card b{display:block;font-size:14px;margin:6px 0 3px}
+.tool-card span{font-size:12px;color:var(--muted)}
+.cat-head{margin:28px 0 4px;font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--accent);font-weight:800}
 
 .progress-card{max-width:760px;margin:18px auto 0;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px 18px;box-shadow:var(--shadow2);text-align:left}
 .prog-head{display:flex;justify-content:space-between;font-weight:700;font-size:13px;margin-bottom:9px}

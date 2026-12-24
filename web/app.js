@@ -6,6 +6,7 @@
     ['candy', 'Candy', '🍬'], ['minimal', 'Minimal', '◻'], ['neon', 'Neon', '💜'],
     ['cinematic', 'Cinema', '🎬'], ['lesson', 'Lesson', '📚'], ['punch', 'Punch', '💥'],
     ['darkcard', 'Darkcard', '🖤'], ['typewriter', 'Type', '⌨'], ['bounce', 'Bounce', '🟡'],
+    ['hormozi', 'Hormozi', '🔥'], ['mrbeast', 'MrBeast', '⚡'],
   ];
   const SAMPLE_WORDS = 'Yeh asli video clip hai animated captions ke saath'.split(' ').map((t, i) => ({ text: t, start: i * 0.55, end: (i + 1) * 0.55 }));
 
@@ -13,6 +14,7 @@
     pid: null, project: null, moments: [], selected: 0, ratio: '9-16',
     style: 'karaoke', musicId: '', tracks: [], words: [], viral: null, previewMode: 'source',
     pollTimer: null, renderTimer: null, audio: new Audio(), playingMusic: '',
+    bookmarks: [], checked: new Set(), clips: [], platform: 'tiktok', recorder: null,
   };
 
   // ---------- theme ----------
@@ -134,6 +136,11 @@
     state.moments = p.moments || [];
     state.words = p.words || [];
     state.selected = 0;
+    state.checked = new Set();
+    state.clips = [];
+    $('downloadSource').href = `/api/media/${state.pid}?download=1`;
+    fetch('/api/bookmarks/' + state.pid).then(r => r.json())
+      .then(d => { state.bookmarks = d.ids || []; renderMoments(); }).catch(() => {});
     $('hero').classList.add('hidden');
     $('marketing').classList.add('hidden');
     $('workspace').classList.remove('hidden');
@@ -161,8 +168,16 @@
   function renderMoments() {
     const el = $('momentsList');
     el.innerHTML = '';
-    $('momentCount').textContent = `(${state.moments.length} found)`;
-    state.moments.forEach((mo, i) => {
+    const filter = $('momentFilter').value;
+    const visible = state.moments.map((mo, i) => ({ mo, i })).filter(({ mo }) =>
+      filter === 'bookmarked' ? state.bookmarks.includes(mo.id) :
+      filter === 'top' ? mo.score >= 85 : true);
+    $('momentCount').textContent = `(${state.moments.length} found · ${state.bookmarks.length} bookmarked)`;
+    if (!visible.length) {
+      el.innerHTML = '<div class="muted" style="padding:12px;font-size:13px">Is filter mein koi moment nahi.</div>';
+      return;
+    }
+    visible.forEach(({ mo, i }) => {
       const d = document.createElement('div');
       d.className = 'moment' + (i === state.selected ? ' sel' : '');
       d.innerHTML = `<div class="moment-play">▶</div>
@@ -170,11 +185,70 @@
         <div class="moment-body">
           <div class="moment-top"><span class="tag">${mo.tag}</span><span class="score">${mo.score}</span></div>
           <div class="moment-time">${fmt(mo.start)} – ${fmt(mo.end)} · ${(mo.end - mo.start).toFixed(0)}s</div>
+        </div>
+        <div class="moment-actions">
+          <button class="bm-btn ${state.bookmarks.includes(mo.id) ? 'on' : ''}" title="Bookmark">${state.bookmarks.includes(mo.id) ? '★' : '☆'}</button>
+          <label title="Render selected"><input type="checkbox" class="sel-clip" ${state.checked.has(i) ? 'checked' : ''} /></label>
         </div>`;
-      d.onclick = () => selectMoment(i, true);
+      d.onclick = e => {
+        if (e.target.closest('.moment-actions')) return;
+        selectMoment(i, true);
+      };
+      d.querySelector('.bm-btn').onclick = async e => {
+        e.stopPropagation();
+        state.bookmarks = state.bookmarks.includes(mo.id)
+          ? state.bookmarks.filter(x => x !== mo.id) : [...state.bookmarks, mo.id];
+        await fetch('/api/bookmarks/' + state.pid, { method: 'POST',
+          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: state.bookmarks }) });
+        renderMoments();
+      };
+      d.querySelector('.sel-clip').onchange = e => {
+        if (e.target.checked) state.checked.add(i); else state.checked.delete(i);
+        $('momentStatus').textContent = `${state.checked.size} selected for batch render`;
+      };
       el.appendChild(d);
     });
   }
+  $('momentFilter').onchange = renderMoments;
+
+  // More clip ideas / section target / batch render
+  $('moreIdeasBtn').onclick = async () => {
+    if (!state.pid) return;
+    $('momentStatus').textContent = '✨ Naye clip ideas dhoondh rahe hain...';
+    const max = Math.min(16, state.moments.length + 4);
+    await reanalyze(parseFloat($('clipLen').value), max);
+    $('momentStatus').textContent = `✅ ${state.moments.length} clip ideas ready`;
+  };
+  $('sectionScan').onclick = async () => {
+    if (!state.pid) return;
+    const from = parseFloat($('sectionFrom').value) || 0;
+    const to = parseFloat($('sectionTo').value) || 0;
+    if (to > 0 && to <= from) return toast($('momentStatus'), 'To > From hona chahiye');
+    $('momentStatus').textContent = '🔍 Section scan ho raha hai...';
+    const r = await fetch('/api/analyze/' + state.pid, { method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ clip_len: parseFloat($('clipLen').value), max_clips: 8, section_from: from, section_to: to }) });
+    const d = await r.json();
+    if (!r.ok) return toast($('momentStatus'), d.error || 'Scan failed');
+    $('workspace').classList.add('hidden'); $('hero').classList.remove('hidden'); showProgress();
+    setProgress(78, 'Scanning selected section...'); pollProject();
+  };
+  $('renderSelectedBtn').onclick = async () => {
+    const ids = Array.from(state.checked);
+    if (!ids.length) return toast($('momentStatus'), 'Pehle clips ke checkboxes select karo');
+    $('renderSelectedBtn').disabled = true;
+    const list = ids.map(i => state.moments[i]).filter(Boolean);
+    for (let k = 0; k < list.length; k++) {
+      const mo = list[k];
+      $('momentStatus').textContent = `🎬 Batch render ${k + 1}/${list.length}...`;
+      await fetch('/api/render/' + state.pid, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(baseSettings(mo.start, mo.end)) }).then(r => r.json());
+      await new Promise(res => setTimeout(res, 250));
+    }
+    $('renderSelectedBtn').disabled = false;
+    $('momentStatus').textContent = `✅ ${list.length} clips queue ho gaye (neeche status dekho)`;
+    $('renderStatus').classList.remove('hidden');
+  };
 
   function selectMoment(i, seek) {
     state.selected = i;
@@ -225,6 +299,11 @@
     $('vpTitle').textContent = v.title || '';
     $('vpDesc').textContent = v.description || '';
     $('vpTags').innerHTML = (v.hashtags || []).map(t => `<span>${t.replace(/[<>&"]/g, '')}</span>`).join('');
+    $('vpAngles').innerHTML = (v.angles || []).map(a => `<div class="vp-angle"><strong>${esc(a.angle)}</strong>${esc(a.hook)}<br><span class="muted">${esc(a.why)}</span><br><button class="btn btn-ghost btn-sm" data-angle="${esc(a.hook)}">Use this hook</button></div>`).join('');
+    $('vpAngles').querySelectorAll('[data-angle]').forEach(b => b.onclick = () => {
+      $('hookInput').value = b.dataset.angle;
+      toast($('vpTip'), '✅ Hook editor me apply ho gaya');
+    });
     $('vpTip').textContent = (v.tip || '') + ' · ' + (v.disclaimer || '');
     $('viralPanel').classList.remove('hidden');
   }
@@ -283,6 +362,195 @@
     finally { btn.disabled = false; }
   }
   loadPublish();
+
+  // ---------- platform presets, one-tap styles, canvas ----------
+  $('platformOptions').querySelectorAll('button').forEach(b => b.onclick = () => {
+    state.platform = b.dataset.val;
+    $('platformOptions').querySelectorAll('button').forEach(x => x.classList.toggle('active', x === b));
+    toast($('momentStatus'), `✅ ${b.textContent} safe-zone lagu ho gaya`);
+  });
+  const setStyle = id => {
+    state.style = id;
+    $('styleGrid').querySelectorAll('.style-btn').forEach(x => x.classList.toggle('active', x.dataset.style === id));
+    updateCaptionPreview();
+  };
+  document.querySelectorAll('[data-preset]').forEach(b => b.onclick = () => {
+    const p = b.dataset.preset;
+    if (p === 'hormozi') { setStyle('hormozi'); $('hlColor').value = '#16d700'; $('posRange').value = 0.72; }
+    else if (p === 'mrbeast') { setStyle('mrbeast'); $('hlColor').value = '#14d6ff'; $('posRange').value = 0.72; }
+    else if (p === 'clean') { setStyle('minimal'); $('hlColor').value = '#ffffff'; $('posRange').value = 0.78; }
+    else if (p === 'hook') { setStyle('punch'); $('hookInput').value = state.viral?.hook || 'Wait for it 👀'; }
+    updateCaptionPreview();
+    toast($('momentStatus'), '✅ Preset apply ho gaya');
+  });
+  $('bgSelect').onchange = () => $('bgExtra').classList.toggle('hidden', !['solid', 'image'].includes($('bgSelect').value));
+  $('bgImageFile').addEventListener('change', async e => {
+    const f = e.target.files[0];
+    if (!f || !state.pid || !f.name.startsWith('bg_image')) {
+      return toast($('extraStatus'), 'File ka naam bg_image.png ya bg_image.jpg rakho');
+    }
+    const r = await fetch('/api/extra/' + state.pid, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-Filename': f.name }, body: f });
+    const d = await r.json();
+    $('bgSelect').value = 'image';
+    $('bgExtra').classList.remove('hidden');
+    $('extraStatus').textContent = r.ok ? '✅ Canvas image: ' + f.name : (d.error || 'Upload failed');
+  });
+
+  // ---------- reaction split-screen, voiceover & mic recording ----------
+  async function uploadExtra(f) {
+    if (!f || !state.pid) return;
+    const r = await fetch('/api/extra/' + state.pid, { method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream', 'X-Filename': f.name }, body: f });
+    const d = await r.json();
+    $('extraStatus').textContent = r.ok ? '✅ ' + d.file : (d.error || 'Upload failed');
+  }
+  $('reactionFile').addEventListener('change', async e => {
+    const f = e.target.files[0];
+    if (!f) return;
+    await uploadExtra(new File([f], 'reaction.mp4', { type: f.type }));
+    $('ratioOptions').querySelector('[data-val="9-16"]').click();
+  });
+  $('voiceFile').addEventListener('change', async e => {
+    const f = e.target.files[0];
+    if (f) await uploadExtra(new File([f], 'voiceover' + (f.name.match(/\.[a-z0-9]+$/i)?.[0] || '.wav'), { type: f.type }));
+  });
+  $('recordVoiceBtn').onclick = async () => {
+    if (!state.pid) return toast($('extraStatus'), 'Pehle video project kholo');
+    if (state.recorder && state.recorder.state === 'recording') {
+      state.recorder.stop();
+      $('recordVoiceBtn').textContent = '🔴 Record voiceover';
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const chunks = [];
+      const mr = new MediaRecorder(stream);
+      mr.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+      mr.onstop = async () => {
+        stream.getTracks().forEach(t => t.stop());
+        const blob = new Blob(chunks, { type: 'audio/webm' });
+        await uploadExtra(new File([blob], 'voiceover.webm', { type: 'audio/webm' }));
+      };
+      state.recorder = mr;
+      mr.start();
+      $('recordVoiceBtn').textContent = '⏹ Stop & attach';
+      $('extraStatus').textContent = '🎙 Recording... (render me auto-duck + captions lagenge)';
+    } catch (e) { toast($('extraStatus'), 'Mic permission nahi mila: ' + e.message); }
+  };
+
+  // ---------- compilation / supercuts ----------
+  $('compileBtn').onclick = async () => {
+    if (state.clips.length < 2) return toast($('compileStatus'), '2+ rendered clips select karo (Render complete → ☑ Compilation me shamil)');
+    $('compileBtn').disabled = true;
+    $('compileStatus').textContent = '🎞 Stitching clips...';
+    try {
+      const r = await fetch('/api/compile', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ files: state.clips, transition: $('transitionSelect').value }) });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || 'Compilation failed');
+      const poll = setInterval(async () => {
+        const j = await (await fetch('/api/render/' + d.job)).json();
+        if (j.status === 'done') {
+          clearInterval(poll);
+          $('compileBtn').disabled = false;
+          $('resultVideo').src = j.url;
+          $('resultVideo').load();
+          $('downloadLink').href = j.url + '?download=1';
+          $('downloadLink').download = 'clipzy-compilation-' + j.filename;
+          $('resultCard').classList.remove('hidden');
+          $('compileStatus').textContent = '✅ Compilation ready!';
+          $('resultCard').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        } else if (j.status === 'error') {
+          clearInterval(poll); $('compileBtn').disabled = false;
+          $('compileStatus').textContent = '❌ ' + (j.error || 'Failed').slice(0, 120);
+        }
+      }, 2000);
+    } catch (e) { $('compileBtn').disabled = false; toast($('compileStatus'), e.message); }
+  };
+
+  // ---------- Markdown + AI chat helpers ----------
+  function markdownPack() {
+    const p = state.project || {};
+    const v = state.viral || {};
+    const url = location.origin + '/';
+    const lines = [
+      `# Clipzy Project — ${p.title || state.pid}`,
+      `Project URL: ${url} (Project ID: ${state.pid})`,
+      `Duration: ${p.meta?.duration ? Math.round(p.meta.duration) + 's' : '?'}`,
+      ``,
+      `## Detected Moments`,
+      ...(state.moments || []).map(m => `- ${m.start}s–${m.end}s | ${m.tag} | viral score ${m.score}${state.bookmarks.includes(m.id) ? ' ★' : ''}`),
+      ``,
+      `## Transcript (Whisper)`,
+      (state.words || []).map(w => w.text).join(' ').slice(0, 1200),
+      ``,
+      `## Viral Caption Pack`,
+      `Hook: ${v.hook || ''}`,
+      `Title: ${v.title || ''}`,
+      `Description: ${v.description || ''}`,
+      `Hashtags: ${(v.hashtags || []).join(' ')}`,
+    ];
+    return lines.join('\n');
+  }
+  $('mdViewBtn').onclick = () => {
+    const pre = $('mdPreview');
+    pre.textContent = markdownPack();
+    pre.classList.toggle('hidden');
+  };
+  $('mdCopyBtn').onclick = () => navigator.clipboard.writeText(markdownPack())
+    .then(() => toast($('compileStatus'), '✅ Markdown copy ho gaya'));
+  const chatPrompt = `Analyze this Clipzy video project and suggest the best viral clip angles, hooks and hashtags: ${location.origin}/ (Project ID: ${state.pid || 'none'})`;
+  const chatUrls = {
+    openChatgpt: 'https://chatgpt.com/?q=',
+    openGemini: 'https://gemini.google.com/app?',
+    openClaude: 'https://claude.ai/new?q=',
+    openGrok: 'https://grok.com/?q=',
+    openPerplexity: 'https://www.perplexity.ai/search?q=',
+  };
+  Object.entries(chatUrls).forEach(([id, base]) => {
+    const el = $(id);
+    if (!el) return;
+    el.onclick = () => { el.href = base + encodeURIComponent(chatPrompt); };
+  });
+
+  // ---------- transcript export + source download ----------
+  ['expTxt', 'expSrt', 'expVtt'].forEach(id => $(id).onclick = () => {
+    if (!state.pid) return;
+    const fmt = id.replace('exp', '').toLowerCase();
+    const start = parseFloat($('startInput').value) || 0;
+    const end = parseFloat($('endInput').value) || '';
+    window.open(`/api/export/${state.pid}?format=${fmt}&start=${start}&end=${end}`, '_blank');
+  });
+  $('downloadSource').onclick = e => {
+    if (!state.pid) { e.preventDefault(); return; }
+    e.currentTarget.href = `/api/media/${state.pid}?download=1`;
+  };
+
+  // ---------- query prefill from /tools converter links ----------
+  const qs = new URLSearchParams(location.search);
+  if (qs.get('src') || qs.get('to')) {
+    const to = qs.get('to');
+    if (to === 'shorts') $('platformOptions').querySelector('[data-val="shorts"]')?.click();
+    if (to === 'reels') $('platformOptions').querySelector('[data-val="reels"]')?.click();
+    const preset = qs.get('preset');
+    if (preset) document.querySelector(`[data-preset="${preset}"]`)?.click();
+    if (qs.get('tool') === 'voiceover') document.querySelector('details.cookies-box:nth-of-type(2)')?.setAttribute('open', '');
+    toast($('momentStatus'), `✅ ${(qs.get('src') || '').replace('_', ' ')} → ${(to || '9:16').replace('_', ' ')} tool selected — link/file daalo`);
+  }
+  const prefillUrl = qs.get('url');
+  if (prefillUrl) { $('urlInput').value = prefillUrl; }
+
+  // ---------- reanalyze helper ----------
+  async function reanalyze(clipLen, maxClips, extra = {}) {
+    if (!state.pid) return;
+    const p = await (await fetch('/api/analyze/' + state.pid, { method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ clip_len: clipLen, max_clips: maxClips, ...extra }) })).json();
+    if (p.error) return toast($('momentStatus'), p.error);
+    $('workspace').classList.add('hidden');
+    $('hero').classList.remove('hidden');
+    showProgress(); setProgress(78, 'Re-analyzing moments...'); pollProject();
+  }
 
   // ---------- preview mode + live 9:16 canvas ----------
   $('previewMode').querySelectorAll('button').forEach(b => b.onclick = () => {
@@ -374,34 +642,50 @@
     grid.appendChild(b);
   });
 
-  // ---------- music ----------
+  // ---------- music library with categories ----------
   fetch('/api/music').then(r => r.json()).then(d => {
     state.tracks = d.tracks || [];
+    const cats = ['All', ...Array.from(new Set(state.tracks.map(t => t.category || 'Cinematic')))];
+    const catRow = document.createElement('div');
+    catRow.className = 'tr-row';
+    catRow.style.marginBottom = '8px';
     const list = $('musicList');
-    const none = document.createElement('button');
-    none.className = 'music-btn active';
-    none.textContent = 'None';
-    none.onclick = () => { state.musicId = ''; state.playingMusic = ''; state.audio.pause(); highlightMusic(); };
-    list.appendChild(none);
-    state.tracks.forEach(tr => {
-      const b = document.createElement('button');
-      b.className = 'music-btn';
-      b.dataset.music = tr.id;
-      b.innerHTML = '▶ ' + esc(tr.name);
-      b.onclick = () => {
-        if (state.musicId === tr.id) { state.audio.pause(); state.musicId = ''; state.playingMusic = ''; }
-        else {
-          state.musicId = tr.id;
-          state.audio.src = tr.url;
-          state.audio.loop = true;
-          state.audio.volume = parseFloat($('musicVol').value);
-          state.audio.play().catch(() => {});
-          state.playingMusic = tr.id;
-        }
-        highlightMusic();
-      };
-      list.appendChild(b);
+    catRow.innerHTML = cats.map(c => `<button class="btn btn-ghost btn-sm" data-cat="${esc(c)}">${esc(c)}</button>`).join('');
+    list.parentNode.insertBefore(catRow, list);
+    const renderList = cat => {
+      list.innerHTML = '';
+      const none = document.createElement('button');
+      none.className = 'music-btn' + (!state.musicId ? ' active' : '');
+      none.textContent = 'None';
+      none.onclick = () => { state.musicId = ''; state.playingMusic = ''; state.audio.pause(); highlightMusic(); };
+      list.appendChild(none);
+      state.tracks.filter(t => cat === 'All' || t.category === cat).forEach(tr => {
+        const b = document.createElement('button');
+        b.className = 'music-btn';
+        b.dataset.music = tr.id;
+        b.title = `${tr.mood} · ${tr.bpm} BPM · ${tr.category}`;
+        b.innerHTML = '▶ ' + esc(tr.name);
+        b.onclick = () => {
+          if (state.musicId === tr.id) { state.audio.pause(); state.musicId = ''; state.playingMusic = ''; }
+          else {
+            state.musicId = tr.id;
+            state.audio.src = tr.url;
+            state.audio.loop = true;
+            state.audio.volume = parseFloat($('musicVol').value);
+            state.audio.play().catch(() => {});
+            state.playingMusic = tr.id;
+          }
+          highlightMusic();
+        };
+        list.appendChild(b);
+      });
+    };
+    catRow.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => {
+      catRow.querySelectorAll('[data-cat]').forEach(x => x.classList.toggle('active', x === b));
+      renderList(b.dataset.cat);
     });
+    catRow.querySelector('[data-cat="All"]').classList.add('active');
+    renderList('All');
     list.dataset.ready = '1';
   }).catch(() => {});
   function highlightMusic() {
@@ -480,7 +764,7 @@
         const s = d.suggestions || {};
         if (s.hook_style) $('hookInput').value = s.hook_style;
         if (s.caption_style) {
-          const btn = document.querySelector(`#styleGrid [data-val="${s.caption_style}"]`);
+          const btn = document.querySelector(`#styleGrid [data-style="${s.caption_style}"]`);
           if (btn) btn.click();
         }
         if (d.ideal_duration) {
@@ -527,6 +811,32 @@
   };
 
   // ---------- render ----------
+  function baseSettings(start, end) {
+    let pos = parseFloat($('posRange').value) || 0.78;
+    if (state.platform === 'tiktok') pos = Math.min(pos, 0.68); // avoid TikTok right/bottom UI
+    if (state.platform === 'reels') pos = Math.min(pos, 0.72);  // avoid IG Reels caption area
+    return {
+      start, end, ratio: state.ratio, style: state.style,
+      focus: parseFloat($('focusRange').value) || 0.5,
+      hl_color: $('hlColor').value,
+      position: pos,
+      speed: parseFloat($('speedSelect').value) || 1,
+      bg: $('bgSelect').value,
+      bg_color: $('bgColor').value,
+      music_id: state.musicId,
+      music_volume: parseFloat($('musicVol').value) || 0.22,
+      hook: $('hookInput').value.trim(),
+      hashtags: state.competitors?.suggestions?.hashtags || [],
+    };
+  }
+  async function renderClip(start, end) {
+    const settings = baseSettings(start, end);
+    if (settings.end <= settings.start) throw new Error('End time start se bada hona chahiye');
+    const r = await fetch('/api/render/' + state.pid, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(settings) });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || 'Render start failed');
+    return d;
+  }
   $('renderBtn').onclick = async () => {
     if (!state.pid) return;
     $('renderBtn').disabled = true;
@@ -535,23 +845,7 @@
     $('resultCard').classList.add('hidden');
     setRender(0, 'Queueing render...');
     try {
-      const settings = {
-        start: parseFloat($('startInput').value) || 0,
-        end: parseFloat($('endInput').value) || 20,
-        ratio: state.ratio, style: state.style,
-        focus: parseFloat($('focusRange').value) || 0.5,
-        hl_color: $('hlColor').value,
-        position: parseFloat($('posRange').value) || 0.78,
-        speed: parseFloat($('speedSelect').value) || 1,
-        bg: $('bgSelect').value,
-        music_id: state.musicId,
-        music_volume: parseFloat($('musicVol').value) || 0.22,
-        hook: $('hookInput').value.trim(),
-      };
-      if (settings.end <= settings.start) throw new Error('End time start se bada hona chahiye');
-      const r = await fetch('/api/render/' + state.pid, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(settings) });
-      const d = await r.json();
-      if (!r.ok) throw new Error(d.error || 'Render start failed');
+      const d = await renderClip(parseFloat($('startInput').value) || 0, parseFloat($('endInput').value) || 20);
       pollRender(d.job);
     } catch (e) {
       setRender(0, 'Error');
@@ -584,6 +878,18 @@
           $('resultVideo').load();
           $('downloadLink').href = j.url + '?download=1';
           $('downloadLink').download = 'clipzy-' + state.pid + '-' + j.filename;
+          if (j.thumbnail) {
+            $('thumbLink').href = j.thumbnail + '?download=1';
+            $('thumbLink').download = 'clipzy-thumb-' + j.filename.replace('.mp4', '.jpg');
+            $('thumbLink').classList.remove('hidden');
+          } else $('thumbLink').classList.add('hidden');
+          if (!$('includeClip').checked) {
+            state.clips = state.clips.filter(c => c.filename !== j.filename);
+          } else {
+            state.clips = state.clips.filter(c => c.filename !== j.filename);
+            state.clips.push({ pid: state.pid, filename: j.filename, title: state.project?.title || '' });
+            $('compileStatus').textContent = `${state.clips.length} clips compilation ke liye ready`;
+          }
           $('copyLinkBtn').onclick = () => {
             navigator.clipboard.writeText(location.origin + j.url).then(() => $('copyLinkBtn').textContent = '✅ Copied!');
             setTimeout(() => $('copyLinkBtn').textContent = 'Copy direct link', 1800);

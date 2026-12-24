@@ -30,7 +30,9 @@ RUN mkdir -p /app/models/whisper-tiny \
     && rm -rf /tmp/sherpa-onnx-whisper-tiny
 
 COPY . .
-RUN mkdir -p "$CLIPZY_DATA" && chmod +x server.py
+# Pre-render 14 royalty-free WAV tracks at build time so cold starts stay instant
+RUN python3 -c "from pathlib import Path; import music; music.ensure_tracks(Path('/app/music_assets'))" \
+    && mkdir -p "$CLIPZY_DATA" && chmod +x server.py
 
 EXPOSE 10000
 HEALTHCHECK --interval=60s --timeout=10s --start-period=90s \

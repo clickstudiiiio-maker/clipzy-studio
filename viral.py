@@ -53,7 +53,8 @@ def keywords(words: list[dict], start: float = 0, end: float | None = None, limi
 
 
 def generate(words: list[dict], moment: dict | None = None, title: str = "",
-             start: float = 0, end: float | None = None) -> dict:
+             start: float = 0, end: float | None = None,
+             extra_hashtags: list[str] | None = None) -> dict:
     mo = moment or {}
     tag = str(mo.get("tag") or "peak").lower()
     score = mo.get("score")
@@ -86,13 +87,30 @@ def generate(words: list[dict], moment: dict | None = None, title: str = "",
     tag_words = [re.sub(r"[^a-zA-Z0-9]", "", k).lower() for k in kw[:4]]
     hashtags = list(dict.fromkeys(base_tags + ["#" + t for t in tag_words if len(t) >= 4] + GENERIC))[:11]
 
+    if extra_hashtags:
+        extras = [h if h.startswith("#") else "#" + re.sub(r"[^a-zA-Z0-9\u0900-\u097F]", "", h).lower()
+                  for h in extra_hashtags if str(h).strip()]
+        hashtags = list(dict.fromkeys(hashtags + [e for e in extras if len(e) > 1]))[:14]
+
     caption = f"{hook}\n\n{description}\n\n{' '.join(hashtags)}"
+    focus_word = kw[0] if kw else "Ye"
+    angles = [
+        {"angle": "Hook-first", "hook": hook, "title": title_line,
+         "why": "Pehle 3 sec mein direct punch — fast scroll-stop ke liye best."},
+        {"angle": "Curiosity / Insight", "hook": f"Kya aapne kabhi {focus_word} ka ye side dekha hai? 👀",
+         "title": f"{focus_word} ka hidden twist — end tak dekho",
+         "why": "Question + payoff structure, podcast aur tutorial clips ke liye strong."},
+        {"angle": "Bold / Hype", "hook": f"{focus_word.upper()} 😱 YE MOMENT VIRAL HAI!",
+         "title": f"{focus_word.upper()} 🔥 Full energy cut",
+         "why": "High-energy wording, Reels/TikTok ke fast-paced feed ke liye."},
+    ]
     return {
         "hook": hook,
         "title": title_line,
         "description": description,
         "hashtags": hashtags,
         "caption": caption,
+        "angles": angles,
         "keywords": kw,
         "tag": tag,
         "score": score,
