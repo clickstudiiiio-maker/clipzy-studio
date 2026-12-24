@@ -12,7 +12,7 @@ PORT=8787 python3 server.py
 Permanent free public deploy (GitHub + Render): dekho `DEPLOY.md`
 ```sh
 GITHUB_TOKEN=ghp_... RENDER_API_KEY=rnd_... python3 deploy.py
-# => https://clipzy-studio.onrender.com
+# => https://clipzy-studio-bxp9.onrender.com
 ```
 
 Is device par active temporary tunnel:

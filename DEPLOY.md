@@ -29,7 +29,7 @@ RENDER_API_KEY=rnd_...
 ```
 Main sab automatic kar dunga:
 - `clipzy-studio` public GitHub repo banakar code push karunga
-- Render par free Docker Web Service (`https://clipzy-studio.onrender.com`) create karunga
+- Render par free Docker Web Service (`https://clipzy-studio-bxp9.onrender.com`) create karunga
 - Whisper model Docker build mein download hoga (repo halka rahega)
 - Health check `/api/health`, `robots.txt`, `sitemap.xml`, SEO meta + JSON-LD pehle se set hain
 
