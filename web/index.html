@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="hi" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Clipzy Studio — Long Video Se Viral Clips, Asli Render</title>
+  <meta name="description" content="Clipzy Studio — free online AI clip maker. YouTube, Twitch ya apni video se viral 9:16 Shorts, Reels aur TikTok clips banayein: auto moment detection, Whisper captions, music aur MP4 download." />
+  <meta name="keywords" content="AI clip maker, YouTube to Shorts, viral clip generator, auto captions, Whisper captions, video to reels, free clipper, Clipzy" />
+  <meta name="robots" content="index, follow" />
+  <meta property="og:title" content="Clipzy Studio — Long Video Se Viral Clips" />
+  <meta property="og:description" content="Free online tool: long video daalo, auto moments + Whisper captions + 9:16 MP4 clips nikalo." />
+  <meta property="og:type" content="website" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%236c5cf6'/%3E%3Ctext x='32' y='45' font-size='40' font-family='Arial' font-weight='bold' fill='white' text-anchor='middle'%3EC%3C/text%3E%3C/svg%3E" />
+  <link rel="canonical" href="https://clipzy-studio.onrender.com/" />
+  <script type="application/ld+json">
+  {"@context":"https://schema.org","@type":"SoftwareApplication","name":"Clipzy Studio","applicationCategory":"MultimediaApplication","operatingSystem":"Any (Chrome browser)","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"description":"Free online AI clip maker: paste a YouTube/Twitch link or upload a video to detect viral moments, auto-transcribe with Whisper, and export 9:16 MP4 clips with animated captions and music."}
+  </script>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/" id="homeLink">
+      <span class="brand-mark">C</span>
+      <span class="brand-name">clipzy<span class="brand-dot">.</span></span>
+      <span class="badge">STUDIO</span>
+    </a>
+    <nav class="topnav">
+      <a href="#how">Kaise chalta hai</a>
+      <a href="#features">Features</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+    <div class="top-actions">
+      <button class="icon-btn" id="themeToggle" title="Light / Dark" aria-label="Toggle theme">◐</button>
+      <button class="btn btn-dark btn-sm" id="newProjectTop">+ New Project</button>
+    </div>
+  </header>
+
+  <!-- HERO / INPUT -->
+  <section class="hero" id="hero">
+    <div class="hero-glow"></div>
+    <div class="wrap hero-inner">
+      <div class="pill"><span class="pulse"></span> Real video processing · Chrome mein directly</div>
+      <h1>Long video daalo.<br /><span class="grad">Viral clips nikalo.</span></h1>
+      <p class="sub">YouTube, Twitch, Kick link paste karo ya apni video upload karo. Clipzy asli audio + motion analysis se best moments dhoondhta hai, 9:16 mein reframe karta hai, animated captions lagata hai aur <strong>rendered MP4</strong> deta hai.</p>
+
+      <div class="input-card">
+        <div class="tabs">
+          <button class="tab active" data-tab="url">🔗 Video Link</button>
+          <button class="tab" data-tab="upload">📁 File Upload</button>
+        </div>
+        <div class="tab-panel" id="tab-url">
+          <div class="url-row">
+            <input id="urlInput" type="url" placeholder="https://www.youtube.com/watch?v=..." autocomplete="off" spellcheck="false" />
+            <button class="btn btn-primary" id="startUrl">Clips Nikalo →</button>
+          </div>
+          <div class="quick-row">
+            <span>Try karo:</span>
+            <button class="chip" data-sample="https://www.youtube.com/watch?v=jNQXAC9IVRw">Me at the zoo (19s)</button>
+            <button class="chip" data-sample="https://www.youtube.com/watch?v=aqz-KE-bpKQ">Big Buck Bunny</button>
+            <span class="muted">YouTube · Twitch · Kick · direct MP4 links</span>
+          </div>
+        </div>
+        <div class="tab-panel hidden" id="tab-upload">
+          <label class="dropzone" id="dropzone">
+            <input type="file" id="fileInput" accept="video/*,.mp4,.mov,.webm,.mkv,.m4v" hidden />
+            <div class="dz-icon">⬆</div>
+            <div><strong>Video file yahan drop karo</strong> ya click karke choose karo</div>
+            <small>MP4, MOV, WebM, MKV · processing is device par hoti hai</small>
+          </label>
+        </div>
+      </div>
+
+      <div class="progress-card hidden" id="progressCard">
+        <div class="prog-head"><span id="progStage">Shuru ho raha hai...</span><span id="progPct">0%</span></div>
+        <div class="prog-track"><div class="prog-bar" id="progBar"></div></div>
+        <div class="prog-steps">
+          <span id="stepDownload" class="step">1. Video fetch</span>
+          <span id="stepAnalyze" class="step">2. Moment detection</span>
+          <span id="stepReady" class="step">3. Clips ready</span>
+        </div>
+        <div class="prog-err hidden" id="progError"></div>
+      </div>
+
+      <div class="trust-row">
+        <span>✂️ Real moment scoring</span>
+        <span>🎯 Speaker-aware crop</span>
+        <span>🎙 Auto Whisper captions</span>
+        <span>💬 12 animated caption styles</span>
+        <span>🎵 Background music</span>
+        <span>⬇️ Watermark-free MP4</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- WORKSPACE -->
+  <section class="workspace hidden" id="workspace">
+    <div class="wrap">
+      <div class="ws-head">
+        <div>
+          <div class="eyebrow">PROJECT <span id="projId"></span></div>
+          <h2 id="projTitle">Video</h2>
+          <div class="meta-line" id="projMeta"></div>
+        </div>
+        <div class="ws-actions">
+          <button class="btn btn-ghost btn-sm" id="reanalyzeBtn">↻ Dubara analyze</button>
+          <button class="btn btn-ghost btn-sm" id="backHome">← Naya video</button>
+        </div>
+      </div>
+
+      <div class="ws-grid">
+        <!-- LEFT: preview + moments -->
+        <div class="ws-left">
+          <div class="panel preview-panel">
+            <div class="panel-head">
+              <div><strong>Preview</strong> <span class="muted" id="previewLabel">Selected moment</span></div>
+              <div class="segmented" id="previewMode">
+                <button data-pm="source" class="active">Source</button>
+                <button data-pm="framed">9:16 Frame</button>
+              </div>
+            </div>
+            <div class="video-stage" id="videoStage">
+              <video id="sourceVideo" controls playsinline preload="metadata"></video>
+              <div class="framed-stage hidden" id="framedStage">
+                <div class="framed-box" id="framedBox">
+                  <canvas id="frameCanvas" width="540" height="960" style="width:100%;height:100%;display:block"></canvas>
+                  <div class="framed-caption" id="framedCaption">Caption preview</div>
+                  <div class="framed-hook hidden" id="framedHook"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <div><strong>Detected Moments</strong> <span class="muted" id="momentCount"></span></div>
+              <label class="inline-field">Clip length
+                <select id="clipLen">
+                  <option value="15">15 sec</option>
+                  <option value="25" selected>25 sec</option>
+                  <option value="35">35 sec</option>
+                  <option value="45">45 sec</option>
+                </select>
+              </label>
+            </div>
+            <div class="moments" id="momentsList"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head"><strong>Captions / Transcript</strong> <span class="muted">Auto Whisper + SRT/VTT</span></div>
+            <div class="transcript-box">
+              <div class="tr-row">
+                <button class="btn btn-ghost btn-sm" id="autoTranscribe">🎙 Auto-transcribe</button>
+                <label class="btn btn-ghost btn-sm file-btn">📄 SRT/VTT file
+                  <input type="file" id="srtFile" accept=".srt,.vtt,.txt" hidden />
+                </label>
+                <button class="btn btn-ghost btn-sm" id="applyTranscript">Apply text</button>
+                <span class="tr-status" id="trStatus">Auto-transcribing...</span>
+              </div>
+              <textarea id="srtText" rows="4" placeholder="1&#10;00:00:01,000 --> 00:00:03,500&#10;Yeh clip ka pehla line hai&#10;&#10;2&#10;00:00:03,500 --> 00:00:06,000&#10;Aur agla line..."></textarea>
+            </div>
+          </div>
+        </div>
+
+        <!-- RIGHT: editor -->
+        <div class="ws-right">
+          <div class="panel editor-panel">
+            <div class="panel-head"><strong>Clip Editor</strong><span class="pill-mini" id="selectedBadge">Moment 1</span></div>
+
+            <div class="field">
+              <label>Format / Aspect Ratio</label>
+              <div class="option-row" id="ratioOptions">
+                <button data-val="9-16" class="opt active">9:16 <small>Shorts/Reels</small></button>
+                <button data-val="1-1" class="opt">1:1 <small>Square</small></button>
+                <button data-val="16-9" class="opt">16:9 <small>Wide</small></button>
+              </div>
+            </div>
+
+            <div class="field">
+              <label>Trim <span class="muted" id="trimLabel"></span></label>
+              <div class="trim-row">
+                <label>Start <input type="number" id="startInput" step="0.1" min="0" /></label>
+                <label>End <input type="number" id="endInput" step="0.1" min="0" /></label>
+              </div>
+              <input type="range" id="focusRange" min="0" max="1" step="0.01" value="0.5" />
+              <div class="range-label"><span>Horizontal focus (speaker tracking)</span><span id="focusVal">50%</span></div>
+            </div>
+
+            <div class="field">
+              <label>Caption Style <span class="muted">live preview</span></label>
+              <div class="style-grid" id="styleGrid"></div>
+            </div>
+
+            <div class="field two-col">
+              <label>Highlight color <input type="color" id="hlColor" value="#14d6ff" /></label>
+              <label>Caption position <input type="range" id="posRange" min="0.35" max="0.9" step="0.01" value="0.78" /></label>
+            </div>
+
+            <div class="field">
+              <label>Hook text <span class="muted">pehle 3 sec upar dikhega (optional)</span></label>
+              <input type="text" id="hookInput" maxlength="80" placeholder="Jaise: Ye trick 99% logon ko nahi pata!" />
+            </div>
+
+            <div class="field two-col">
+              <label>Speed
+                <select id="speedSelect">
+                  <option value="1" selected>1.0× Normal</option>
+                  <option value="1.15">1.15× Fast</option>
+                  <option value="1.25">1.25× Punchy</option>
+                  <option value="0.9">0.9× Slow</option>
+                </select>
+              </label>
+              <label>Background
+                <select id="bgSelect">
+                  <option value="blur" selected>Blurred</option>
+                  <option value="video">Full-frame blur</option>
+                  <option value="solid">Solid dark</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="field">
+              <label>Background Music</label>
+              <div class="music-list" id="musicList"></div>
+              <div class="music-vol"><span>Volume</span><input type="range" id="musicVol" min="0" max="0.6" step="0.02" value="0.22" /><span id="musicVolVal">22%</span></div>
+            </div>
+
+            <div class="field">
+              <label>Brand logo <span class="muted">optional PNG, top-right</span></label>
+              <div class="tr-row">
+                <label class="btn btn-ghost btn-sm file-btn">🖼 Upload PNG
+                  <input type="file" id="logoFile" accept="image/png" hidden />
+                </label>
+                <span class="tr-status" id="logoStatus">None</span>
+              </div>
+            </div>
+
+            <button class="btn btn-primary btn-block" id="renderBtn">🎬 Render Real MP4</button>
+            <div class="render-status hidden" id="renderStatus">
+              <div class="prog-head"><span id="renderStage">Rendering...</span><span id="renderPct">0%</span></div>
+              <div class="prog-track"><div class="prog-bar" id="renderBar"></div></div>
+              <div class="prog-err hidden" id="renderError"></div>
+            </div>
+            <div class="result-card hidden" id="resultCard">
+              <div class="result-head">✅ Render complete <span id="resultSize"></span></div>
+              <video id="resultVideo" controls playsinline preload="metadata"></video>
+              <div class="result-actions">
+                <a class="btn btn-primary btn-sm" id="downloadLink" download>Download MP4</a>
+                <button class="btn btn-ghost btn-sm" id="copyLinkBtn">Copy direct link</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- HOW / FEATURES / FAQ (shown on landing) -->
+  <div id="marketing">
+    <section class="section" id="how">
+      <div class="wrap">
+        <div class="sec-head"><span class="eyebrow">WORKFLOW</span><h2>4 step mein clip ready</h2><p>Real analysis, real render — sirf demo nahi.</p></div>
+        <div class="steps-grid">
+          <div class="step-card"><span class="num">01</span><h3>Link ya file daalo</h3><p>YouTube, Twitch, Kick ya apna MP4/WebM upload karo. Video isi machine par download/process hoti hai.</p></div>
+          <div class="step-card"><span class="num">02</span><h3>AI-style moment scan</h3><p>Audio energy peaks aur visual motion se high-engagement windows milte hain, har clip ko viral score ke saath.</p></div>
+          <div class="step-card"><span class="num">03</span><h3>Reframe + Captions</h3><p>Speaker focus ke saath 9:16 crop, blurred background, animated word captions, hook aur music.</p></div>
+          <div class="step-card"><span class="num">04</span><h3>MP4 Download</h3><p>ffmpeg se asli H.264/AAC MP4 render hota hai — Shorts, Reels, TikTok par seedha upload karo.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section alt" id="features">
+      <div class="wrap">
+        <div class="sec-head"><span class="eyebrow">BUILT IN</span><h3>Ek studio, sab tools</h3></div>
+        <div class="feat-grid">
+          <div class="feat"><div class="feat-ic">🎯</div><h4>Smart subject focus</h4><p>Har moment ke liye skin-tone + brightness centroid se speaker ka horizontal position estimate hota hai.</p></div>
+          <div class="feat"><div class="feat-ic">💬</div><h4>12 animated caption looks</h4><p>Karaoke, Hype, Thunder, Candy, Neon, Punch, Cinematic... libass se word-by-word highlight.</p></div>
+          <div class="feat"><div class="feat-ic">🎵</div><h4>Royalty-free music bed</h4><p>6 procedural tracks, preview aur volume mix ke saath original audio ducking.</p></div>
+          <div class="feat"><div class="feat-ic">✂️</div><h4>Full trim control</h4><p>Start/end seconds, speed, aspect ratio, caption position aur custom hook — sab editable.</p></div>
+          <div class="feat"><div class="feat-ic">🎙</div><h4>Auto Whisper captions</h4><p>On-device Whisper ONNX se speech automatically transcribe hoti hai; SRT/VTT bhi upload kar sakte ho.</p></div>
+          <div class="feat"><div class="feat-ic">🚫</div><h4>No watermark, no signup</h4><p>Koi account nahi, koi forced watermark nahi. Direct MP4 file milta hai.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="faq">
+      <div class="wrap faq-wrap">
+        <div class="sec-head"><span class="eyebrow">FAQ</span><h3>Aksar pooche jaane wale sawaal</h3></div>
+        <details><summary>Kya ye asli clips banata hai ya sirf demo?</summary><p>Asli. Backend yt-dlp se video fetch karta hai, audio energy + frame motion se moments dhoondhta hai aur ffmpeg + libass se H.264 MP4 render karta hai. Download ki gayi file Chrome / VLC / phone mein chalegi.</p></details>
+        <details><summary>Captions kaise aate hain?</summary><p>Analysis ke baad on-device Whisper (ONNX) video ki speech ko automatically timed words mein transcribe karta hai — bina kisi API key ke. Agar chaho to "Captions / Transcript" box mein apna SRT ya WebVTT bhi paste/upload kar sakte ho. Har word selected style mein animate ho kar render hota hai.</p></details>
+        <details><summary>Kaunse links support hote hain?</summary><p>YouTube, Twitch, Kick aur any direct video URL jo yt-dlp support karta hai, plus local MP4/MOV/WebM/MKV upload. Private ya age-restricted videos block ho sakti hain.</p></details>
+        <details><summary>Processing kitni der leti hai?</summary><p>Chhoti videos (1–3 min) mein few seconds; lambi videos mein download + scan ke hisaab se 1–3 min. Render 540×960 MP4 ke liye usually 10–40 seconds.</p></details>
+      </div>
+    </section>
+  </div>
+
+  <footer class="footer">
+    <div class="wrap foot-inner">
+      <div class="brand"><span class="brand-mark">C</span><span class="brand-name">clipzy<span class="brand-dot">.</span></span></div>
+      <span>Edit Band Karo. Trend Start Karo. · Real clipping workspace powered by ffmpeg</span>
+    </div>
+  </footer>
+
+  <script src="/app.js"></script>
+</body>
+</html>

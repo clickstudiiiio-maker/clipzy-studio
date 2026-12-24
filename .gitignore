@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+models/
+*.mp4
+*.wav
+.env
