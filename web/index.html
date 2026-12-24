@@ -34,6 +34,7 @@
     </nav>
     <div class="top-actions">
       <button class="icon-btn" id="themeToggle" title="Light / Dark" aria-label="Toggle theme">◐</button>
+      <button class="btn btn-ghost btn-sm" id="authBtn">👤 Login / Sign up</button>
       <button class="btn btn-dark btn-sm" id="newProjectTop">+ New Project</button>
     </div>
   </header>
@@ -362,6 +363,9 @@
               <pre id="mdPreview" class="md-preview hidden"></pre>
             </details>
 
+            <label class="inline-field hidden" id="priorityWrap" style="margin:8px 0">
+              <input type="checkbox" id="useCredits" /> ⚡ 1 credit use karo (priority render)
+            </label>
             <button class="btn btn-primary btn-block" id="renderBtn">🎬 Render Real MP4</button>
             <div class="render-status hidden" id="renderStatus">
               <div class="prog-head"><span id="renderStage">Rendering...</span><span id="renderPct">0%</span></div>
@@ -439,12 +443,12 @@
     <section class="section alt" id="plans">
       <div class="wrap">
         <div class="sec-head"><span class="eyebrow">PLANS &amp; CREDITS</span><h3>Free studio abhi · Paid tiers roadmap</h3>
-          <p>Public demo par abhi sab tools bilkul free, bina login aur bina watermark ke. Neeche wale paid plans aur ad-credit system agle phase ke liye planned hain — fake credits ya ad simulation yahan nahi chal raha.</p></div>
+          <p>Public demo par sab tools bilkul free, bina login aur bina watermark ke. <strong>Login / Sign up + credit ledger real hai</strong> (top-right 👤); Razorpay payment aur rewarded ads merchant keys milte hi activate honge — fake payment ya ad simulation nahi hai.</p></div>
         <div class="steps-grid">
           <div class="step-card"><span class="num">FREE</span><h3>Current Studio</h3><p>Unlimited real renders, 14 caption styles, 14 music tracks, Whisper transcript, compilation, <a href="/tools">26+ converters</a>. No signup, no watermark.</p></div>
-          <div class="step-card"><span class="num">₹25/mo</span><h3>Explorer · 400 credits</h3><p>Planned · Credits expire nahi honge, kabhi bhi cancel kar sakte ho. Payment gateway + account system connect hone par active hoga.</p></div>
-          <div class="step-card"><span class="num">₹55/mo</span><h3>Explorer 3× · 1,200 credits</h3><p>Planned · 3× render quota, same never-expire aur cancel-anytime policy.</p></div>
-          <div class="step-card"><span class="num">₹250/mo</span><h3>Starter 10× · 4,000 credits</h3><p>Planned · High-volume creators ke liye. Optional rewarded ads (4 ads → 80 credits) bhi isi account layer ke saath aayenge.</p></div>
+          <div class="step-card"><span class="num">₹25/mo</span><h3>Explorer · 400 credits</h3><p>Razorpay-ready · Credits expire nahi honge, kabhi bhi cancel kar sakte ho. Merchant keys set hote hi Buy credits active.</p></div>
+          <div class="step-card"><span class="num">₹55/mo</span><h3>Explorer 3× · 1,200 credits</h3><p>Razorpay-ready · 3× credits, same never-expire aur cancel-anytime policy.</p></div>
+          <div class="step-card"><span class="num">₹250/mo</span><h3>Starter 10× · 4,000 credits</h3><p>Razorpay-ready · High-volume creators ke liye. Rewarded ads (4 ads → 80 credits) signed ad-network callback se chalenge.</p></div>
         </div>
       </div>
     </section>
@@ -468,6 +472,36 @@
       <span>Edit Band Karo. Trend Start Karo. · Created by <strong>Hariom Shakhya</strong> · Powered by ffmpeg + Whisper</span>
     </div>
   </footer>
+
+  <!-- ACCOUNT / CREDITS / RAZORPAY MODAL -->
+  <div class="modal hidden" id="authModal">
+    <div class="modal-card">
+      <div class="modal-head"><strong id="authModalTitle">Account</strong><button class="icon-btn" id="closeAuth">✕</button></div>
+      <div id="authLoggedOut">
+        <p class="muted" style="font-size:13px">Free studio bina account ke bhi unlimited aur watermark-free chalega. Account banayein to credits, plans aur order history milte hain.</p>
+        <div class="tab-row"><button class="btn btn-ghost btn-sm active" data-authtab="login">Login</button><button class="btn btn-ghost btn-sm" data-authtab="signup">Sign up</button></div>
+        <div class="field" id="nameFieldWrap" style="display:none"><label>Naam</label><input id="authName" placeholder="Hariom Shakhya" autocomplete="name" /></div>
+        <div class="field"><label>Email</label><input id="authEmail" type="email" placeholder="you@example.com" autocomplete="email" /></div>
+        <div class="field"><label>Password <span class="muted">8+ characters</span></label><input id="authPass" type="password" placeholder="••••••••" autocomplete="current-password" /></div>
+        <button class="btn btn-primary btn-block" id="authSubmit">Login</button>
+        <div class="tr-status" id="authMsg"></div>
+      </div>
+      <div id="authLoggedIn" class="hidden">
+        <div class="balance-card">
+          <div><div class="eyebrow">CREDIT BALANCE</div><div class="bal-num" id="balNum">0</div><small>Credits kabhi expire nahi hote · Cancel anytime</small></div>
+          <div class="bal-meta"><span id="accName"></span><br><span id="accEmail" class="muted"></span><br><span id="accPlan" class="tag">free</span></div>
+        </div>
+        <div class="cat-head" style="margin-top:18px">Credits plans (Razorpay)</div>
+        <div id="planCards" class="plan-grid"></div>
+        <div class="tr-status" id="billingMsg"></div>
+        <div class="cat-head" style="margin-top:18px">🎬 Rewarded ads · 4 ads = 80 credits</div>
+        <div class="ad-box"><span id="adStatusText">Ad network abhi connect nahi hai.</span></div>
+        <div class="cat-head" style="margin-top:18px">Recent activity</div>
+        <div id="ledgerList" class="ledger-list"></div>
+        <button class="btn btn-ghost btn-sm" id="logoutBtn" style="margin-top:14px">Logout</button>
+      </div>
+    </div>
+  </div>
 
   <script src="/app.js"></script>
 </body>

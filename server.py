@@ -15,8 +15,10 @@ import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+import urllib.error
 from urllib.parse import parse_qs, unquote, urlparse
 
+import accounts
 import competitors
 import music
 import pipeline
@@ -31,6 +33,7 @@ DATA.mkdir(parents=True, exist_ok=True)
 MUSIC_DIR = ROOT / "music_assets" if (ROOT / "music_assets").is_dir() else DATA / "music"
 COOKIES_FILE = DATA / "youtube_cookies.txt"
 OWNER_KEY = os.environ.get("CLIPZY_OWNER_KEY", "")
+accounts.init()
 
 LOCK = threading.Lock()
 ASR_LOCK = threading.Lock()
@@ -158,10 +161,14 @@ def render_job(job_id: str, pid: str, pdir: Path, src: Path, settings: dict):
     def prog(p):
         with LOCK:
             JOBS[job_id]["progress"] = int(5 + p * 92)
+    charged = False
     try:
         with LOCK:
             JOBS[job_id]["status"] = "rendering"
             JOBS[job_id]["stage"] = "Rendering MP4 with ffmpeg..."
+        if JOBS[job_id].get("use_credits") and JOBS[job_id].get("user"):
+            accounts.credit(JOBS[job_id]["user"], -1, "Priority render", job_id)
+            charged = True
         out = pdir / f"clip_{job_id}.mp4"
         music_id = settings.get("music_id") or ""
         music_path = MUSIC_DIR / f"{music_id}.wav" if music_id and re.fullmatch(r"[a-z0-9_]+", music_id) else None
@@ -206,6 +213,11 @@ def render_job(job_id: str, pid: str, pdir: Path, src: Path, settings: dict):
                                 thumbnail=f"/api/output/{pid}/{thumb.name}" if thumb.is_file() else "",
                                 viral=pack)
     except Exception as e:
+        if charged:
+            try:
+                accounts.credit(JOBS[job_id]["user"], 1, "Priority render refund", job_id)
+            except Exception:
+                pass
         with LOCK:
             JOBS[job_id].update(status="error", error=str(e)[:600])
 
@@ -242,8 +254,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(data)
 
-    def _json(self, obj, code=200):
-        self._send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
+    def _json(self, obj, code=200, extra=None):
+        self._send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"),
+                   "application/json; charset=utf-8", extra)
 
     def _body(self) -> bytes:
         n = int(self.headers.get("Content-Length") or 0)
@@ -254,6 +267,38 @@ class Handler(BaseHTTPRequestHandler):
             return json.loads(self._body().decode("utf-8") or "{}")
         except Exception:
             return {}
+
+    # ---------- real session auth ----------
+    def _session_token(self) -> str:
+        raw = self.headers.get("Cookie", "")
+        for part in raw.split(";"):
+            k, _, v = part.strip().partition("=")
+            if k == "clipzy_sid":
+                return v.strip()
+        return ""
+
+    def _auth_user(self):
+        return accounts.session_user(self._session_token())
+
+    def _cookie(self, token: str = "", max_age: int = 0) -> str:
+        secure = "; Secure" if self.headers.get("X-Forwarded-Proto", "http").split(",")[0].strip() == "https" else ""
+        return (f"clipzy_sid={token}; HttpOnly; SameSite=Lax; Path=/; "
+                f"Max-Age={max_age}{secure}")
+
+    def _origin_ok(self) -> bool:
+        origin = self.headers.get("Origin")
+        if not origin:
+            return True
+        host = self.headers.get("X-Forwarded-Host") or self.headers.get("Host", "")
+        return urlparse(origin).netloc == host
+
+    def _require_user(self) -> dict:
+        if not self._origin_ok():
+            raise accounts.AccountError("Origin verify nahi hua", 403)
+        u = self._auth_user()
+        if not u:
+            raise accounts.AccountError("Pehle login karo", 401)
+        return u
 
     def _stream(self, path: Path, download_name: str = "", extra_headers: dict | None = None):
         if not path.exists() or not path.is_file():
@@ -326,6 +371,24 @@ class Handler(BaseHTTPRequestHandler):
         return f"{proto}://{host}" if host else ""
 
     def api_get(self, parts, qs):
+        if parts == ["auth", "me"]:
+            u = self._auth_user()
+            return self._json({"user": u, "razorpay": accounts.razorpay_configured(),
+                               "ads": accounts.ads_configured(), "plans": accounts.PLANS,
+                               "ad_info": accounts.ad_status(u["id"]) if u else None})
+        if parts == ["billing", "plans"]:
+            return self._json({"plans": accounts.PLANS, "configured": accounts.razorpay_configured(),
+                               "ad_credits": accounts.AD_CREDITS, "ad_daily_limit": accounts.AD_DAILY_LIMIT})
+        if parts == ["account"]:
+            u = self._auth_user()
+            if not u:
+                return self._json({"error": "Login karo"}, 401)
+            orders = accounts._all("SELECT plan,amount,credits,status,payment_id,created "
+                                   "FROM orders WHERE user_id=%s ORDER BY created DESC LIMIT 15", (u["id"],))
+            return self._json({"user": u, "ledger": accounts.ledger(u["id"]),
+                               "orders": orders, "ad": accounts.ad_status(u["id"]),
+                               "plans": accounts.PLANS, "razorpay": accounts.razorpay_configured(),
+                               "ads": accounts.ads_configured()})
         if parts == ["publish", "status"]:
             return self._json({**publish.status(), "enabled": bool(OWNER_KEY)})
         if parts == ["cookies"]:
@@ -401,6 +464,84 @@ class Handler(BaseHTTPRequestHandler):
         if not parts or parts[0] != "api":
             return self._json({"error": "Not found"}, 404)
         p = parts[1:]
+
+        # ---------------- real accounts / credits / payments ----------------
+        try:
+            if p == ["auth", "signup"]:
+                if not self._origin_ok():
+                    raise accounts.AccountError("Origin verify nahi hua", 403)
+                b = self._json_body()
+                u = accounts.signup(b.get("name", ""), b.get("email", ""), b.get("password", ""))
+                tok = accounts.session_create(u["id"])
+                return self._json({"user": u, "ok": True},
+                                  extra={"Set-Cookie": self._cookie(tok, accounts.SESSION_DAYS * 86400)})
+            if p == ["auth", "login"]:
+                if not self._origin_ok():
+                    raise accounts.AccountError("Origin verify nahi hua", 403)
+                b = self._json_body()
+                u = accounts.login(b.get("email", ""), b.get("password", ""))
+                tok = accounts.session_create(u["id"])
+                return self._json({"user": u, "ok": True},
+                                  extra={"Set-Cookie": self._cookie(tok, accounts.SESSION_DAYS * 86400)})
+            if p == ["auth", "logout"]:
+                accounts.session_delete(self._session_token())
+                return self._json({"ok": True}, extra={"Set-Cookie": self._cookie("", 0)})
+            if p == ["billing", "webhook"]:
+                raw = self._body()
+                if not accounts.verify_webhook(raw, self.headers.get("X-Razorpay-Signature", "")):
+                    raise accounts.AccountError("Webhook signature invalid", 401)
+                ev = json.loads(raw.decode("utf-8") or "{}")
+                payload = ev.get("payload", {})
+                order_id = ""
+                payment_id = ""
+                if "payment" in payload:
+                    payment_id = payload["payment"]["entity"].get("id", "")
+                    order_id = payload["payment"]["entity"].get("order_id", "")
+                elif "order" in payload:
+                    order_id = payload["order"]["entity"].get("id", "")
+                if order_id and ev.get("event") in ("payment.captured", "order.paid", "payment.authorized"):
+                    accounts.order_paid(order_id, payment_id)
+                return self._json({"ok": True})
+            if p == ["billing", "order"]:
+                u = self._require_user()
+                return self._json(accounts.razorpay_order(u["id"], self._json_body().get("plan", "")))
+            if p == ["billing", "verify"]:
+                u = self._require_user()
+                b = self._json_body()
+                oid, pid_r, sig = str(b.get("razorpay_order_id", "")), str(b.get("razorpay_payment_id", "")), str(b.get("razorpay_signature", ""))
+                if not accounts.verify_payment_signature(oid, pid_r, sig):
+                    raise accounts.AccountError("Payment signature verify nahi hua", 400)
+                o = accounts.order_get(oid)
+                if not o or o["user_id"] != u["id"]:
+                    raise accounts.AccountError("Order is user se match nahi karta", 403)
+                pay = accounts.razorpay_payment(pid_r)
+                if pay.get("order_id") != oid or pay.get("amount") != o["amount"] or pay.get("status") != "captured":
+                    raise accounts.AccountError("Razorpay payment captured verify nahi hua", 400)
+                accounts.order_paid(oid, pid_r)
+                return self._json({"ok": True, "user": accounts.user_by_id(u["id"]),
+                                   "credits": o["credits"]})
+            if p == ["ads", "complete"]:
+                u = self._require_user()
+                b = self._json_body()
+                if not accounts.verify_ad_token(u["id"], b.get("token", ""), b.get("ts", "")):
+                    raise accounts.AccountError("Ad reward token invalid ya expire ho gaya", 403)
+                added, left = accounts.ad_claim(u["id"])
+                return self._json({"ok": True, "credits_added": added, "remaining_today": left,
+                                   "user": accounts.user_by_id(u["id"])})
+            if p == ["credits", "use"]:
+                u = self._require_user()
+                b = self._json_body()
+                amt = int(b.get("amount", 1))
+                if amt < 1 or amt > 10:
+                    raise accounts.AccountError("Amount 1..10 hona chahiye", 400)
+                bal = accounts.credit(u["id"], -amt, str(b.get("reason", "Credit use"))[:80])
+                return self._json({"ok": True, "credits": bal})
+        except accounts.AccountError as e:
+            return self._json({"error": str(e)}, e.code)
+        except urllib.error.HTTPError as e:
+            return self._json({"error": "Razorpay API error: " + str(e.code)}, 502)
+        except Exception as e:
+            return self._json({"error": str(e)[:300]}, 400)
 
         if p == ["publish", "connect"]:
             if not OWNER_KEY:
@@ -610,8 +751,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"error": "Source missing"}, 404)
             settings = self._json_body()
             job_id = uuid.uuid4().hex[:8]
+            u = self._auth_user()
+            use_credits = bool(u and settings.get("use_credits"))
             with LOCK:
-                JOBS[job_id] = {"id": job_id, "project": pid, "status": "queued", "progress": 0, "stage": "Queued"}
+                JOBS[job_id] = {"id": job_id, "project": pid, "status": "queued", "progress": 0,
+                                "stage": "Queued", "user": u["id"] if u else "",
+                                "use_credits": use_credits}
             threading.Thread(target=render_job, args=(job_id, pid, pdir, src, settings), daemon=True).start()
             return self._json({"job": job_id})
 
