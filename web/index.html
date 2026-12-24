@@ -170,6 +170,18 @@
               <textarea id="srtText" rows="4" placeholder="1&#10;00:00:01,000 --> 00:00:03,500&#10;Yeh clip ka pehla line hai&#10;&#10;2&#10;00:00:03,500 --> 00:00:06,000&#10;Aur agla line..."></textarea>
             </div>
           </div>
+
+          <div class="panel">
+            <div class="panel-head"><strong>📊 Competitor Trends</strong> <span class="muted">public data se</span></div>
+            <div class="transcript-box">
+              <textarea id="competitorInput" rows="3" placeholder="Competitor channel / handle URLs (ek per line)&#10;https://www.youtube.com/@handle/shorts&#10;ya topic: fitness reels"></textarea>
+              <div class="tr-row" style="margin-top:8px">
+                <button class="btn btn-ghost btn-sm" id="analyzeCompetitors">🔍 Analyze trends</button>
+                <span class="tr-status" id="competitorStatus">Top keywords, hashtags aur ideal length nikalo</span>
+              </div>
+              <div id="competitorReport" class="comp-report hidden"></div>
+            </div>
+          </div>
         </div>
 
         <!-- RIGHT: editor -->
@@ -260,6 +272,25 @@
               </div>
             </div>
           </div>
+
+          <div class="panel viral-panel hidden" id="viralPanel">
+            <div class="panel-head"><strong>🚀 Viral Caption Pack</strong> <span class="muted">auto Hinglish + hashtags</span></div>
+            <div class="vp-row"><span class="vp-label">Hook</span><span id="vpHook"></span></div>
+            <div class="vp-row"><span class="vp-label">Title</span><strong id="vpTitle"></strong></div>
+            <div class="vp-row"><span class="vp-label">Description</span><div id="vpDesc" class="vp-desc"></div></div>
+            <div class="vp-tags" id="vpTags"></div>
+            <div class="vp-tip" id="vpTip"></div>
+            <div class="result-actions">
+              <button class="btn btn-primary btn-sm" id="copyCaption">📋 Copy full caption</button>
+              <button class="btn btn-ghost btn-sm" id="copyTags"># Copy hashtags</button>
+              <button class="btn btn-ghost btn-sm" id="regenViral">↻ Refresh</button>
+            </div>
+            <div class="publish-box" id="publishBox">
+              <div class="panel-head"><strong>📤 Social Auto-Post</strong> <span class="muted" id="publishStatus">Connect account</span></div>
+              <div class="tr-row" id="publishTargets"></div>
+              <small class="muted">Official API required (Business/Creator account). <a href="/publish-setup" target="_blank">Setup guide</a></small>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -274,7 +305,7 @@
           <div class="step-card"><span class="num">01</span><h3>Link ya file daalo</h3><p>YouTube, Twitch, Kick ya apna MP4/WebM upload karo. Video isi machine par download/process hoti hai.</p></div>
           <div class="step-card"><span class="num">02</span><h3>AI-style moment scan</h3><p>Audio energy peaks aur visual motion se high-engagement windows milte hain, har clip ko viral score ke saath.</p></div>
           <div class="step-card"><span class="num">03</span><h3>Reframe + Captions</h3><p>Speaker focus ke saath 9:16 crop, blurred background, animated word captions, hook aur music.</p></div>
-          <div class="step-card"><span class="num">04</span><h3>MP4 Download</h3><p>ffmpeg se asli H.264/AAC MP4 render hota hai — Shorts, Reels, TikTok par seedha upload karo.</p></div>
+          <div class="step-card"><span class="num">04</span><h3>MP4 + Caption Pack</h3><p>ffmpeg se asli H.264/AAC MP4 render hota hai, aur hook, title, description + hashtags bhi automatically milte hain.</p></div>
         </div>
       </div>
     </section>
@@ -289,6 +320,9 @@
           <div class="feat"><div class="feat-ic">✂️</div><h4>Full trim control</h4><p>Start/end seconds, speed, aspect ratio, caption position aur custom hook — sab editable.</p></div>
           <div class="feat"><div class="feat-ic">🎙</div><h4>Auto Whisper captions</h4><p>On-device Whisper ONNX se speech automatically transcribe hoti hai; SRT/VTT bhi upload kar sakte ho.</p></div>
           <div class="feat"><div class="feat-ic">🚫</div><h4>No watermark, no signup</h4><p>Koi account nahi, koi forced watermark nahi. Direct MP4 file milta hai.</p></div>
+          <div class="feat"><div class="feat-ic">🚀</div><h4>Viral Caption Pack</h4><p>Whisper transcript + moment score se Hinglish hook, title, description aur trending hashtags — 1-click copy.</p></div>
+          <div class="feat"><div class="feat-ic">📊</div><h4>Competitor Trends</h4><p>Public competitor channel ya topic scan karke top keywords, hashtags, hook patterns aur ideal clip length nikalo.</p></div>
+          <div class="feat"><div class="feat-ic">📤</div><h4>Official Auto-Post (self-host)</h4><p>YouTube, Instagram, TikTok aur X ke official OAuth connectors — <a href="/publish-setup">setup guide</a> ke saath.</p></div>
         </div>
       </div>
     </section>
@@ -300,6 +334,8 @@
         <details><summary>Captions kaise aate hain?</summary><p>Analysis ke baad on-device Whisper (ONNX) video ki speech ko automatically timed words mein transcribe karta hai — bina kisi API key ke. Agar chaho to "Captions / Transcript" box mein apna SRT ya WebVTT bhi paste/upload kar sakte ho. Har word selected style mein animate ho kar render hota hai.</p></details>
         <details><summary>Kaunse links support hote hain? YouTube block ho to kya karein?</summary><p>Twitch, Kick, Instagram, TikTok aur any direct video URL jo yt-dlp support karta hai, plus local MP4/MOV/WebM/MKV upload — sab 100% kaam karte hain. Google kabhi-kabhi shared cloud IP par YouTube link block karta hai ("Sign in to confirm you're not a bot"); aise case mein <strong>🔑 YouTube cookies</strong> (optional) daalo ya apni video file upload karo — dono se asli MP4 banega.</p></details>
         <details><summary>Processing kitni der leti hai?</summary><p>Chhoti videos (1–3 min) mein few seconds; lambi videos mein download + scan ke hisaab se 1–3 min. Render 540×960 MP4 ke liye usually 10–40 seconds.</p></details>
+        <details><summary>Competitors jaisi viral reel bana ke dega?</summary><p>Competitor Trends panel public videos se top keywords, hashtags, hook patterns aur ideal clip length nikalta hai aur aapke clip par apply karta hai. Lekin "viral guarantee" koi tool nahi de sakta — hamara score audio-energy + motion + speech ka heuristic hai.</p></details>
+        <details><summary>Social media par auto-post hota hai?</summary><p>Public demo par nahi (safety lock). Apni private self-hosted instance par official YouTube / Instagram / TikTok / X OAuth tokens connect karke direct post kar sakte ho — poori setup guide <a href="/publish-setup">yahan</a> hai. Iske alawa har render ke saath ready-to-paste caption pack milta hai.</p></details>
       </div>
     </section>
   </div>

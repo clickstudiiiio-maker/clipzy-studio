@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="hi" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Social Auto-Post Setup — Clipzy Studio</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+<style>
+:root{--bg:#f7f8fc;--card:#fff;--ink:#12131a;--muted:#666c7d;--line:#e5e7f0;--accent:#6c4df6;--chip:#f0f1f8}
+[data-theme="dark"]{--bg:#0e0f16;--card:#171925;--ink:#f3f4f9;--muted:#9aa0b4;--line:#292d3e;--chip:#222638}
+*{box-sizing:border-box}body{margin:0;font:15px/1.6 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+.wrap{max-width:900px;margin:auto;padding:34px 20px 70px}a{color:var(--accent)}h1{font-size:30px;margin:0 0 6px}h2{font-size:19px;margin:28px 0 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px 20px;margin:14px 0;box-shadow:0 6px 24px rgba(20,20,40,.04)}
+.warn{background:color-mix(in srgb,#f59e0b 12%,var(--card));border-color:#f59e0b55}
+code,pre{background:var(--chip);border-radius:6px;padding:2px 6px;font:13px ui-monospace,monospace}
+pre{padding:12px;overflow:auto}ol{padding-left:22px}ol li{margin:6px 0}
+.badge{display:inline-block;background:var(--chip);border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700;margin-right:6px}
+button,.btn{background:var(--accent);color:#fff;border:0;border-radius:9px;padding:9px 16px;font-weight:700;cursor:pointer;text-decoration:none;display:inline-block}
+input,select,textarea{width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--ink);font:inherit;margin:5px 0}
+.muted{color:var(--muted)}.ok{color:#16a34a;font-weight:700}.err{color:#dc2626;font-weight:700}
+.top{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><div><a href="/">← Clipzy Studio</a><h1>📤 Social Auto-Post Setup</h1></div>
+    <button id="themeToggle" title="Light / Dark">◐</button></div>
+  <p class="muted">Official APIs se direct post — no scraping, no password automation. Ye tabhi chalega jab aapke paas apna Business/Creator account + OAuth access token hoga.</p>
+
+  <div class="card warn">
+    <strong>⚠️ Public demo par safety lock (IMPORTANT)</strong>
+    <p>Hamara public website kisi bhi visitor ke social account se post nahi karta. Token save karne aur auto-post chalane ke liye <code>CLIPZY_OWNER_KEY</code> chahiye. Apni <strong>private/self-hosted</strong> Clipzy instance par hi apne tokens daalo; kisi public demo par apna personal token mat daalo.</p>
+    <div id="status">Status check ho raha hai...</div>
+  </div>
+
+  <div class="card">
+    <h2>1️⃣ Apni private instance ready karo</h2>
+    <p>Public website copy karke apne Render / VPS par chalao, aur <code>CLIPZY_OWNER_KEY</code> env var set karo (koi bhi strong random password):</p>
+    <pre>CLIPZY_OWNER_KEY="mera-secret-owner-key" PORT=8787 python3 server.py</pre>
+    <p>Render Dashboard → <strong>Environment</strong> → <code>CLIPZY_OWNER_KEY</code> add karke redeploy. Tokens <code>$TMPDIR/clipzy-studio-data/publish_tokens.json</code> mein <code>0600</code> permissions se rehte hain.</p>
+  </div>
+
+  <div class="card">
+    <h2>2️⃣ Platform-wise official setup</h2>
+
+    <p><span class="badge">YouTube Shorts</span> YouTube Data API v3</p>
+    <ol>
+      <li><a href="https://console.cloud.google.com/" target="_blank">Google Cloud Console</a> → naya project → <strong>YouTube Data API v3</strong> enable karo.</li>
+      <li><strong>OAuth consent screen</strong> → External → apna Google account test user add karo (personal use ke liye testing mode hi kaafi hai).</li>
+      <li><strong>Credentials → OAuth Client ID (Web application)</strong> → Authorized redirect URI: <code id="redirectUri">https://clipzy-studio-bxp9.onrender.com/publish-setup</code></li>
+      <li>Scope <code>https://www.googleapis.com/auth/youtube.upload</code> mang kar OAuth access token lo (Google OAuth Playground se bhi test kar sakte ho). <em>Access token ~1 hour me expire hota hai; production me refresh token se refresh karna padega.</em></li>
+      <li>Clip render karo → <strong>Post to YouTube</strong>: video <code>private</code> upload hota hai (safe default), title + description + hashtags auto-lagte hain.</li>
+    </ol>
+
+    <p><span class="badge">Instagram Reels</span> Meta Graph API</p>
+    <ol>
+      <li>Instagram account <strong>Business</strong> ya <strong>Creator</strong> banao aur Facebook Page se link karo.</li>
+      <li><a href="https://developers.facebook.com/" target="_blank">Meta for Developers</a> → app banao → <strong>Instagram Graph API</strong> + <strong>Facebook Login</strong> add karo.</li>
+      <li>Scopes: <code>instagram_content_publish</code>, <code>instagram_basic</code>, <code>pages_show_list</code>. App Review / Test Users complete karo.</li>
+      <li><code>GET /me/accounts</code> → Page access token; <code>GET /{page-id}/instagram_accounts</code> → <code>ig_user_id</code>.</li>
+      <li>Instagram ko rendered MP4 ki <strong>publicly reachable HTTPS URL</strong> chahiye — hamara <code>/api/output/&lt;pid&gt;/clip_....mp4</code> public URL directly deta hai (public deployment par). Private localhost par external HTTPS URL chahiye.</li>
+    </ol>
+
+    <p><span class="badge">TikTok</span> Content Posting API v2</p>
+    <ol>
+      <li><a href="https://developers.tiktok.com/" target="_blank">TikTok for Developers</a> → Developer account + app banao → <strong>Content Posting API</strong> enable karo (Video Publish / Direct Post).</li>
+      <li>Scopes: <code>video.publish</code>, <code>video.upload</code>. OAuth authorize karke <code>access_token</code> lo.</li>
+      <li>Hamara connector <code>/v2/post/publish/video/init/</code> → PUT upload → <code>/status/fetch/</code> tak real post karta hai.</li>
+    </ol>
+
+    <p><span class="badge">X / Twitter</span> API v2 + Media Upload</p>
+    <ol>
+      <li><a href="https://developer.x.com/" target="_blank">X Developer Portal</a> → Project/App → <strong>Read and write</strong> permissions + <strong>Media Upload</strong> enabled.</li>
+      <li>OAuth 2.0 user context se <code>access_token</code> lo (scopes: <code>tweet.write</code>, <code>users.read</code>, <code>media.write</code>).</li>
+      <li>Connector chunked <code>INIT → APPEND → FINALIZE</code> se MP4 upload karke caption ke saath tweet post karta hai.</li>
+    </ol>
+  </div>
+
+  <div class="card">
+    <h2>3️⃣ Token connect karo (sirf apni private instance par)</h2>
+    <div id="ownerRow">
+      <label>Owner key</label><input id="ownerKey" type="password" placeholder="CLIPZY_OWNER_KEY" />
+      <label>Platform</label>
+      <select id="platform"><option value="youtube">YouTube</option><option value="instagram">Instagram</option><option value="tiktok">TikTok</option><option value="x">X</option></select>
+      <div id="extraRow"></div>
+      <label>Access token</label><textarea id="accessToken" rows="2" placeholder="OAuth access_token"></textarea>
+      <button id="connectBtn">Save token</button>
+      <button id="clearBtn" style="background:#64748b">Clear platform</button>
+      <div id="msg" style="margin-top:10px"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Asliyat / limits</h2>
+    <ul>
+      <li>Free / anonymous auto-post <strong>mumkin nahi</strong> — har platform ko verified Business/Creator account + app review + OAuth token chahiye.</li>
+      <li>Access tokens expire hote hain; production ke liye refresh-token flow add karna padega.</li>
+      <li>Competitor analysis se <strong>trend signals</strong> milte hain (keywords, hashtags, ideal length, hook pattern) — koi tool 100% viral guarantee nahi de sakta.</li>
+      <li>Public demo par <strong>1-click MP4 + Viral Caption Pack copy</strong> turant available hai.</li>
+    </ul>
+  </div>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+$('redirectUri').textContent=location.origin+'/publish-setup';
+const saved=localStorage.getItem('clipzy-theme'); if(saved)document.documentElement.dataset.theme=saved;
+$('themeToggle').onclick=()=>{const n=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=n;localStorage.setItem('clipzy-theme',n)};
+function extra(){
+  const p=$('platform').value;
+  $('extraRow').innerHTML = p==='instagram'
+    ? '<label>Instagram User ID (ig_user_id)</label><input id="extraVal" placeholder="178414..." />'
+    : '<label>Refresh token (optional)</label><input id="extraVal" placeholder="optional" />';
+}
+$('platform').onchange=extra; extra();
+async function loadStatus(){
+  try{const d=await (await fetch('/api/publish/status')).json();
+    $('status').innerHTML = d.enabled
+      ? `✅ Auto-post enabled · Connected: <strong>${Object.entries(d.connected||{}).filter(([,v])=>v).map(([k])=>k).join(', ')||'abhi koi nahi'}</strong>`
+      : '🔒 Public demo: auto-post disabled (owner key set nahi hai).';
+    $('ownerRow').style.display = d.enabled ? '' : 'none';
+  }catch(e){$('status').textContent='Status load failed'}
+}
+loadStatus();
+async function send(clear){
+  const body={owner_key:$('ownerKey').value, platform:$('platform').value,
+    access_token:$('accessToken').value.trim(), extra_value:$('extraVal')?.value?.trim()||''};
+  if(clear)body.clear=$('platform').value;
+  const r=await fetch('/api/publish/connect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const d=await r.json(); $('msg').className=r.ok?'ok':'err'; $('msg').textContent=r.ok?JSON.stringify(d):(d.error||'Failed');
+  if(r.ok && $('ownerKey').value.trim()) sessionStorage.setItem('clipzy-owner-key',$('ownerKey').value.trim());
+  loadStatus();
+}
+$('connectBtn').onclick=()=>send(false); $('clearBtn').onclick=()=>send(true);
+</script>
+</body>
+</html>

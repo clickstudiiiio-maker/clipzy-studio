@@ -17,9 +17,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
+import competitors
 import music
 import pipeline
+import publish
 import transcribe
+import viral
 
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / "web"
@@ -27,6 +30,7 @@ DATA = Path(os.environ.get("CLIPZY_DATA", str(Path(os.environ.get("TMPDIR", "/tm
 DATA.mkdir(parents=True, exist_ok=True)
 MUSIC_DIR = DATA / "music"
 COOKIES_FILE = DATA / "youtube_cookies.txt"
+OWNER_KEY = os.environ.get("CLIPZY_OWNER_KEY", "")
 
 LOCK = threading.Lock()
 ASR_LOCK = threading.Lock()
@@ -177,9 +181,17 @@ def render_job(job_id: str, pid: str, pdir: Path, src: Path, settings: dict):
             logo=logo_path,
             progress_cb=prog,
         )
+        pack = viral.generate(
+            PROJECTS[pid].get("words") or [],
+            moment=next((m for m in PROJECTS[pid].get("moments", [])
+                         if abs(float(m.get("start", 0)) - float(settings.get("start", 0))) < 1.5), None),
+            title=PROJECTS[pid].get("title", ""),
+            start=float(settings.get("start", 0)), end=float(settings.get("end", 20)),
+        )
         with LOCK:
             JOBS[job_id].update(status="done", progress=100, stage="Ready",
-                                url=f"/api/output/{pid}/{out.name}", filename=out.name)
+                                url=f"/api/output/{pid}/{out.name}", filename=out.name,
+                                viral=pack)
     except Exception as e:
         with LOCK:
             JOBS[job_id].update(status="error", error=str(e)[:600])
@@ -275,11 +287,20 @@ class Handler(BaseHTTPRequestHandler):
             return self.api_get(parts[1:], qs)
         # Static files from web/
         safe = (WEB / path.lstrip("/")).resolve()
+        if not safe.suffix:
+            safe = safe.with_suffix(".html")
         if str(safe).startswith(str(WEB.resolve())) and safe.is_file():
             return self._stream(safe)
         self._json({"error": "Not found"}, 404)
 
+    def _public_url(self) -> str:
+        proto = self.headers.get("X-Forwarded-Proto", "https").split(",")[0].strip()
+        host = self.headers.get("X-Forwarded-Host") or self.headers.get("Host", "")
+        return f"{proto}://{host}" if host else ""
+
     def api_get(self, parts, qs):
+        if parts == ["publish", "status"]:
+            return self._json({**publish.status(), "enabled": bool(OWNER_KEY)})
         if parts == ["cookies"]:
             return self._json({"loaded": COOKIES_FILE.is_file() and COOKIES_FILE.stat().st_size > 20})
         if parts == ["health"]:
@@ -331,6 +352,61 @@ class Handler(BaseHTTPRequestHandler):
         if not parts or parts[0] != "api":
             return self._json({"error": "Not found"}, 404)
         p = parts[1:]
+
+        if p == ["publish", "connect"]:
+            if not OWNER_KEY:
+                return self._json({"error": "Public site par token save band hai. Apni private instance par CLIPZY_OWNER_KEY set karo (public demo safe)."}, 403)
+            body = self._json_body()
+            if body.get("owner_key") != OWNER_KEY:
+                return self._json({"error": "Owner key galat hai"}, 403)
+            return self._json(publish.save_tokens(body))
+
+        if len(p) == 2 and p[0] == "publish":
+            if not OWNER_KEY:
+                return self._json({"error": "Auto-post is disabled on the public demo. Self-host with CLIPZY_OWNER_KEY + your own API tokens."}, 403)
+            body = self._json_body()
+            if body.get("owner_key") != OWNER_KEY:
+                return self._json({"error": "Owner key galat hai"}, 403)
+            platform = p[1]
+            if platform not in publish.PLATFORMS:
+                return self._json({"error": "Unknown platform"}, 400)
+            pid = re.sub(r"[^a-f0-9]", "", str(body.get("pid", "")))
+            fname = str(body.get("filename", ""))
+            f = DATA / pid / fname if pid and re.fullmatch(r"clip_[a-f0-9]+\.mp4", fname) else None
+            if not f or not f.is_file() or f.parent.parent != DATA:
+                return self._json({"error": "Rendered MP4 not found — pehle clip render karo"}, 404)
+            try:
+                res = publish.publish(platform, f, body.get("viral") or None, self._public_url())
+                return self._json({"ok": True, "platform": platform, "result": res})
+            except Exception as e:
+                return self._json({"error": str(e)[:400]}, 400)
+
+        if p == ["competitors"]:
+            body = self._json_body()
+            raw = body.get("urls") or body.get("text") or ""
+            inputs = raw if isinstance(raw, list) else [x.strip() for x in str(raw).splitlines() if x.strip()]
+            cookies = str(COOKIES_FILE) if COOKIES_FILE.is_file() and COOKIES_FILE.stat().st_size > 20 else None
+            try:
+                return self._json(competitors.analyze(inputs, limit=int(body.get("limit", 20)), cookies=cookies))
+            except Exception as e:
+                return self._json({"error": str(e)[:400]}, 400)
+
+        if len(p) == 2 and p[0] == "viral":
+            pid = p[1]
+            if pid not in PROJECTS and not (DATA / pid).exists():
+                return self._json({"error": "Not found"}, 404)
+            proj = PROJECTS.get(pid, {})
+            body = self._json_body()
+            words = proj.get("words") or load_json(DATA / pid, "words.json", [])
+            moments = proj.get("moments") or load_json(DATA / pid, "analysis.json", {}).get("moments", [])
+            start = float(body.get("start", 0))
+            end = float(body.get("end", start + 20))
+            moment = body.get("moment")
+            if not moment:
+                moment = next((m for m in moments if abs(float(m.get("start", 0)) - start) < 1.5), None)
+            return self._json(viral.generate(words, moment=moment,
+                                             title=body.get("title") or proj.get("title", ""),
+                                             start=start, end=end))
 
         if p == ["cookies"]:
             body = self._json_body()

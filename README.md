@@ -33,9 +33,13 @@ ssh -T -p 443 -R0:127.0.0.1:8787 -o StrictHostKeyChecking=no a.pinggy.io < /dev/
 3. **Auto captions** — on-device `sherpa-onnx` Whisper tiny (int8, `models/whisper-tiny/`) se timed words; SRT/WebVTT paste/upload bhi supported.
 4. **Render** — `ffmpeg` + `libass` se real H.264/AAC MP4 (540×960 / 720×720 / 960×540): smart crop, blurred background, animated word captions (12 styles), hook, speed, music mix, optional PNG logo.
 5. **Music** — 6 procedural royalty-free WAV tracks (`music.py`), browser preview + volume mix.
+6. **Viral Caption Pack** — `viral.py`: Whisper words + moment score se Hinglish hook, title, description, hashtags, posting tip (har render ke saath + `/api/viral/<pid>`).
+7. **Competitor Trends** — `competitors.py`: public channel/handle/topic se top keywords, hashtags, hook patterns, ideal length aur suggestions (`/api/competitors`).
+8. **Official Auto-Post** — `publish.py`: YouTube Data API v3, Instagram Graph API, TikTok v2, X v2 OAuth connectors. Public demo par locked; apni private instance par `CLIPZY_OWNER_KEY` set karke `/publish-setup` se token connect karo.
 
 ## Dependencies (is device par pehle se installed)
 `python3`, `ffmpeg` (libass, libx264), `ffprobe`, `yt-dlp`, `node` (yt-dlp JS challenge solver), `sherpa-onnx==1.13.8`.
 
 Data/projects: `$TMPDIR/clipzy-studio-data` (override with `CLIPZY_DATA`).
+Auto-post enable karne ke liye: `CLIPZY_OWNER_KEY=<strong-secret>` (tokens `publish_tokens.json`, 0600).
 Whisper language force karne ke liye: `CLIPZY_WHISPER_LANG=hi` (default auto-detect).

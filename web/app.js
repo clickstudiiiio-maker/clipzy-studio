@@ -11,7 +11,7 @@
 
   const state = {
     pid: null, project: null, moments: [], selected: 0, ratio: '9-16',
-    style: 'karaoke', musicId: '', tracks: [], words: [], previewMode: 'source',
+    style: 'karaoke', musicId: '', tracks: [], words: [], viral: null, previewMode: 'source',
     pollTimer: null, renderTimer: null, audio: new Audio(), playingMusic: '',
   };
 
@@ -144,6 +144,7 @@
     $('sourceVideo').src = '/api/media/' + p.id + '?t=' + Date.now();
     $('sourceVideo').load();
     $('resultCard').classList.add('hidden');
+    $('viralPanel').classList.add('hidden');
     $('renderStatus').classList.add('hidden');
     $('trStatus').textContent = state.words.length ? `✅ ${state.words.length} auto-synced words (Whisper)` : 'No captions — Auto-transcribe dabao ya SRT/VTT daalo';
     renderMoments();
@@ -191,7 +192,97 @@
       $('sourceVideo').play().catch(() => {});
     }
     drawFrame();
+    loadViral();
   }
+
+  // ---------- viral caption pack ----------
+  async function loadViral() {
+    if (!state.pid) return;
+    try {
+      const body = JSON.stringify({
+        start: parseFloat($('startInput').value) || 0,
+        end: parseFloat($('endInput').value) || 20,
+        title: state.project?.title || '',
+      });
+      const r = await fetch('/api/viral/' + state.pid, { method: 'POST',
+        headers: { 'Content-Type': 'application/json' }, body });
+      if (r.ok) {
+        const v = await r.json();
+        const comp = state.competitors?.suggestions;
+        if (comp?.hashtags?.length) {
+          v.hashtags = Array.from(new Set([...(v.hashtags || []), ...comp.hashtags])).slice(0, 14);
+          v.caption = `${v.hook}\n\n${v.description}\n\n${v.hashtags.join(' ')}`;
+        }
+        showViral(v);
+      }
+    } catch (_) {}
+  }
+  function showViral(v) {
+    if (!v) return;
+    state.viral = v;
+    if (v.hook && !$('hookInput').value.trim()) $('hookInput').placeholder = v.hook;
+    $('vpHook').textContent = v.hook || '';
+    $('vpTitle').textContent = v.title || '';
+    $('vpDesc').textContent = v.description || '';
+    $('vpTags').innerHTML = (v.hashtags || []).map(t => `<span>${t.replace(/[<>&"]/g, '')}</span>`).join('');
+    $('vpTip').textContent = (v.tip || '') + ' · ' + (v.disclaimer || '');
+    $('viralPanel').classList.remove('hidden');
+  }
+  $('regenViral').onclick = loadViral;
+  $('copyCaption').onclick = () => {
+    const txt = state.viral?.caption || '';
+    navigator.clipboard.writeText(txt).then(() => flash($('copyCaption'), '✅ Copied!'));
+  };
+  $('copyTags').onclick = () => {
+    const txt = (state.viral?.hashtags || []).join(' ');
+    navigator.clipboard.writeText(txt).then(() => flash($('copyTags'), '✅ Copied!'));
+  };
+  function flash(btn, msg) {
+    const old = btn.textContent;
+    btn.textContent = msg;
+    setTimeout(() => btn.textContent = old, 1600);
+  }
+
+  // ---------- official social auto-post ----------
+  let publishStatus = { enabled: false, connected: {} };
+  async function loadPublish() {
+    try {
+      publishStatus = await (await fetch('/api/publish/status')).json();
+      const box = $('publishTargets');
+      if (!publishStatus.enabled) {
+        box.innerHTML = '<span class="muted">🔒 Public demo par auto-post band hai · <a href="/publish-setup" target="_blank">Setup guide</a></span>';
+        $('publishStatus').textContent = 'Own API required';
+        return;
+      }
+      const active = Object.entries(publishStatus.connected || {}).filter(([, v]) => v).map(([k]) => k);
+      $('publishStatus').textContent = active.length ? active.join(', ') + ' connected' : 'Connect account';
+      box.innerHTML = active.length
+        ? active.map(p => `<button class="btn btn-ghost btn-sm" data-publish="${p}">📤 Post to ${p[0].toUpperCase() + p.slice(1)}</button>`).join('') +
+          '<a class="muted" href="/publish-setup" target="_blank">Manage tokens</a>'
+        : '<span class="muted">Koi account connected nahi · <a href="/publish-setup" target="_blank">Connect karo</a></span>';
+      box.querySelectorAll('[data-publish]').forEach(b => b.onclick = () => doPublish(b.dataset.publish, b));
+    } catch (_) {}
+  }
+  async function doPublish(platform, btn) {
+    if (!state.pid || !state.lastClip) return toast($('publishStatus'), 'Pehle clip render karo');
+    const key = sessionStorage.getItem('clipzy-owner-key') || prompt('Owner key (CLIPZY_OWNER_KEY):');
+    if (!key) return;
+    sessionStorage.setItem('clipzy-owner-key', key);
+    btn.disabled = true;
+    $('publishStatus').textContent = `Posting to ${platform}...`;
+    try {
+      const r = await fetch('/api/publish/' + platform, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ owner_key: key, pid: state.pid, filename: state.lastClip, viral: state.viral }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || 'Publish failed');
+      $('publishStatus').textContent = `✅ Posted to ${platform}`;
+      toast($('publishStatus'), `✅ Posted to ${platform}`);
+    } catch (e) { toast($('publishStatus'), e.message); }
+    finally { btn.disabled = false; }
+  }
+  loadPublish();
 
   // ---------- preview mode + live 9:16 canvas ----------
   $('previewMode').querySelectorAll('button').forEach(b => b.onclick = () => {
@@ -361,6 +452,50 @@
     } catch (e) { toast($('trStatus'), e.message); }
   };
 
+  // ---------- competitor trends ----------
+  $('analyzeCompetitors').onclick = async () => {
+    const raw = $('competitorInput').value.trim();
+    if (!raw) return toast($('competitorStatus'), 'Pehle competitor URL ya topic daalo');
+    $('analyzeCompetitors').disabled = true;
+    $('competitorStatus').textContent = '🔍 Public videos scan ho rahe hain...';
+    $('competitorReport').classList.add('hidden');
+    try {
+      const r = await fetch('/api/competitors', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: raw, limit: 20 }) });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || 'Analysis failed');
+      const esc = s => String(s || '').replace(/[<>&"]/g, '');
+      const chips = arr => (arr || []).map(x => `<span class="tag" style="margin:2px">${esc(x)}</span>`).join('');
+      $('competitorReport').innerHTML = `
+        <div class="panel-head" style="margin-top:6px"><strong>${d.count} videos analyzed</strong><span class="muted">ideal ≈ ${Math.round(d.ideal_duration)}s</span></div>
+        <h5>Top keywords</h5><div>${chips(d.top_keywords)}</div>
+        <h5>Trending hashtags</h5><div>${chips(d.top_hashtags)}</div>
+        <h5>Hook patterns</h5><ul>${(d.patterns || []).map(p => `<li>${esc(p)}</li>`).join('')}</ul>
+        <h5>Best performing</h5><ul>${(d.best_videos || []).slice(0, 5).map(v =>
+          `<li>${v.url ? `<a href="${esc(v.url)}" target="_blank" rel="noopener">${esc(v.title)}</a>` : esc(v.title)} · ${(v.views || 0).toLocaleString('en-IN')} views · ${v.duration}s</li>`).join('')}</ul>
+        <div class="tr-row" style="margin-top:10px"><button class="btn btn-ghost btn-sm" id="applyComp">✨ Apply to my clip</button></div>`;
+      $('competitorReport').classList.remove('hidden');
+      $('competitorStatus').textContent = `✅ ${d.count} videos se trends nikle`;
+      $('applyComp').onclick = () => {
+        const s = d.suggestions || {};
+        if (s.hook_style) $('hookInput').value = s.hook_style;
+        if (s.caption_style) {
+          const btn = document.querySelector(`#styleGrid [data-val="${s.caption_style}"]`);
+          if (btn) btn.click();
+        }
+        if (d.ideal_duration) {
+          const start = parseFloat($('startInput').value) || 0;
+          $('endInput').value = (start + Math.round(d.ideal_duration)).toFixed(1);
+          $('endInput').dispatchEvent(new Event('change'));
+        }
+        loadViral();
+        $('competitorStatus').textContent = '✅ Competitor suggestions clip par apply ho gaye';
+      };
+      state.competitors = d;
+    } catch (e) { toast($('competitorStatus'), e.message); }
+    finally { $('analyzeCompetitors').disabled = false; }
+  };
+
   $('logoFile').addEventListener('change', async e => {
     const f = e.target.files[0];
     if (!f || !state.pid) return;
@@ -453,6 +588,8 @@
             navigator.clipboard.writeText(location.origin + j.url).then(() => $('copyLinkBtn').textContent = '✅ Copied!');
             setTimeout(() => $('copyLinkBtn').textContent = 'Copy direct link', 1800);
           };
+          state.lastClip = j.filename;
+          if (j.viral) showViral(j.viral); else loadViral();
           $('resultCard').classList.remove('hidden');
           $('resultCard').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         }

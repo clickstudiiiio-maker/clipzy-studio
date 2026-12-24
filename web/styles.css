@@ -75,6 +75,21 @@ button{cursor:pointer}
 .cookies-box small{display:block;margin-top:8px;line-height:1.5}
 .cookies-box code{background:var(--chip);padding:1px 5px;border-radius:4px}
 .ck-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
+.viral-panel{margin-top:14px}
+.vp-row{display:flex;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:13px;line-height:1.5}
+.vp-label{min-width:78px;color:var(--muted);font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:.03em}
+.vp-desc{white-space:pre-line}
+.vp-tags{display:flex;flex-wrap:wrap;gap:6px;margin:11px 0 8px}
+.vp-tags span{background:color-mix(in srgb,var(--accent) 12%,var(--card));color:var(--accent);border:1px solid color-mix(in srgb,var(--accent) 30%,var(--line));border-radius:999px;padding:4px 9px;font-size:12px;font-weight:700}
+.vp-tip{font-size:11px;color:var(--muted);line-height:1.5;margin-bottom:10px}
+.publish-box{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.publish-box small a{color:var(--accent);text-decoration:underline}
+.comp-report{margin-top:10px;font-size:12px;line-height:1.55}
+.comp-report h5{margin:10px 0 4px;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.comp-report ul{margin:3px 0;padding-left:18px}
+.comp-report li{margin:2px 0}
+.comp-report a{color:var(--accent);text-decoration:none}
+.comp-report a:hover{text-decoration:underline}
 
 .progress-card{max-width:760px;margin:18px auto 0;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px 18px;box-shadow:var(--shadow2);text-align:left}
 .prog-head{display:flex;justify-content:space-between;font-weight:700;font-size:13px;margin-bottom:9px}
