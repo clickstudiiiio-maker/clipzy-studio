@@ -305,6 +305,44 @@ class Handler(BaseHTTPRequestHandler):
             raise accounts.AccountError("Pehle login karo", 401)
         return u
 
+    def _billing_webhook(self, raw: bytes):
+        """Verify real Cashfree or Razorpay webhook signature, then grant credits once."""
+        ts = self.headers.get("X-Webhook-Timestamp", "")
+        sig = self.headers.get("X-Webhook-Signature", "")
+        if sig or ts:
+            if not accounts.verify_cashfree_webhook(raw, ts, sig):
+                raise accounts.AccountError("Cashfree webhook signature invalid", 401)
+            ev = json.loads(raw.decode("utf-8") or "{}")
+            data = ev.get("data", {})
+            ord_ = data.get("order", {})
+            pay = data.get("payment", {})
+            oid = str(ord_.get("order_id") or "")
+            o = accounts.order_get(oid)
+            if o and ev.get("type") == "PAYMENT_SUCCESS_WEBHOOK" and pay.get("payment_status") == "SUCCESS":
+                try:
+                    amt_ok = abs(float(ord_.get("order_amount", 0)) - o["amount"] / 100) <= 0.01
+                except Exception:
+                    amt_ok = False
+                if amt_ok:
+                    accounts.order_paid(oid, str(pay.get("cf_payment_id") or oid), "cashfree")
+            return self._json({"ok": True})
+
+        rzp_sig = self.headers.get("X-Razorpay-Signature", "")
+        if not accounts.verify_webhook(raw, rzp_sig):
+            raise accounts.AccountError("Webhook signature invalid", 401)
+        ev = json.loads(raw.decode("utf-8") or "{}")
+        payload = ev.get("payload", {})
+        order_id = ""
+        payment_id = ""
+        if "payment" in payload:
+            payment_id = payload["payment"]["entity"].get("id", "")
+            order_id = payload["payment"]["entity"].get("order_id", "")
+        elif "order" in payload:
+            order_id = payload["order"]["entity"].get("id", "")
+        if order_id and ev.get("event") in ("payment.captured", "order.paid", "payment.authorized"):
+            accounts.order_paid(order_id, payment_id, "razorpay")
+        return self._json({"ok": True})
+
     def _stream(self, path: Path, download_name: str = "", extra_headers: dict | None = None):
         if not path.exists() or not path.is_file():
             return self._json({"error": "Not found"}, 404)
@@ -386,21 +424,28 @@ class Handler(BaseHTTPRequestHandler):
     def api_get(self, parts, qs):
         if parts == ["auth", "me"]:
             u = self._auth_user()
-            return self._json({"user": u, "razorpay": accounts.razorpay_configured(),
+            return self._json({"user": u, "provider": accounts.active_provider(),
+                               "razorpay": accounts.razorpay_configured(),
+                               "cashfree": accounts.cashfree_configured(),
                                "ads": accounts.ads_configured(), "plans": accounts.PLANS,
                                "ad_info": accounts.ad_status(u["id"]) if u else None})
         if parts == ["billing", "plans"]:
-            return self._json({"plans": accounts.PLANS, "configured": accounts.razorpay_configured(),
+            return self._json({"plans": accounts.PLANS, "provider": accounts.active_provider(),
+                               "configured": accounts.billing_configured(),
+                               "cashfree": accounts.cashfree_configured(),
+                               "razorpay": accounts.razorpay_configured(),
                                "ad_credits": accounts.AD_CREDITS, "ad_daily_limit": accounts.AD_DAILY_LIMIT})
         if parts == ["account"]:
             u = self._auth_user()
             if not u:
                 return self._json({"error": "Login karo"}, 401)
-            orders = accounts._all("SELECT plan,amount,credits,status,payment_id,created "
+            orders = accounts._all("SELECT plan,amount,credits,status,payment_id,provider,created "
                                    "FROM orders WHERE user_id=%s ORDER BY created DESC LIMIT 15", (u["id"],))
             return self._json({"user": u, "ledger": accounts.ledger(u["id"]),
                                "orders": orders, "ad": accounts.ad_status(u["id"]),
-                               "plans": accounts.PLANS, "razorpay": accounts.razorpay_configured(),
+                               "plans": accounts.PLANS, "provider": accounts.active_provider(),
+                               "razorpay": accounts.razorpay_configured(),
+                               "cashfree": accounts.cashfree_configured(),
                                "ads": accounts.ads_configured()})
         if parts == ["publish", "status"]:
             return self._json({**publish.status(), "enabled": bool(OWNER_KEY)})
@@ -499,40 +544,42 @@ class Handler(BaseHTTPRequestHandler):
             if p == ["auth", "logout"]:
                 accounts.session_delete(self._session_token())
                 return self._json({"ok": True}, extra={"Set-Cookie": self._cookie("", 0)})
-            if p == ["billing", "webhook"]:
-                raw = self._body()
-                if not accounts.verify_webhook(raw, self.headers.get("X-Razorpay-Signature", "")):
-                    raise accounts.AccountError("Webhook signature invalid", 401)
-                ev = json.loads(raw.decode("utf-8") or "{}")
-                payload = ev.get("payload", {})
-                order_id = ""
-                payment_id = ""
-                if "payment" in payload:
-                    payment_id = payload["payment"]["entity"].get("id", "")
-                    order_id = payload["payment"]["entity"].get("order_id", "")
-                elif "order" in payload:
-                    order_id = payload["order"]["entity"].get("id", "")
-                if order_id and ev.get("event") in ("payment.captured", "order.paid", "payment.authorized"):
-                    accounts.order_paid(order_id, payment_id)
-                return self._json({"ok": True})
+            if p in (["billing", "webhook"], ["billing", "webhook", "cashfree"]):
+                return self._billing_webhook(self._body())
             if p == ["billing", "order"]:
                 u = self._require_user()
-                return self._json(accounts.razorpay_order(u["id"], self._json_body().get("plan", "")))
+                b = self._json_body()
+                plan = str(b.get("plan", ""))
+                provider = str(b.get("provider") or accounts.active_provider()).lower()
+                if provider == "cashfree":
+                    return self._json(accounts.cashfree_order(
+                        u["id"], plan, b.get("phone", ""), self._public_url() + "/?billing=cashfree"))
+                if provider == "razorpay":
+                    return self._json(accounts.razorpay_order(u["id"], plan))
+                raise accounts.AccountError("Payment provider configured nahi hai (Cashfree / Razorpay keys nahi hain). Free studio unlimited chal raha hai.", 503)
             if p == ["billing", "verify"]:
                 u = self._require_user()
                 b = self._json_body()
-                oid, pid_r, sig = str(b.get("razorpay_order_id", "")), str(b.get("razorpay_payment_id", "")), str(b.get("razorpay_signature", ""))
-                if not accounts.verify_payment_signature(oid, pid_r, sig):
-                    raise accounts.AccountError("Payment signature verify nahi hua", 400)
+                oid = str(b.get("order_id") or b.get("razorpay_order_id") or "")
                 o = accounts.order_get(oid)
                 if not o or o["user_id"] != u["id"]:
                     raise accounts.AccountError("Order is user se match nahi karta", 403)
+                if str(b.get("provider") or o.get("provider") or "").lower() == "cashfree":
+                    st = accounts.cashfree_order_status(oid)
+                    if st.get("order_status") != "PAID" or abs(float(st.get("order_amount", 0)) - o["amount"] / 100) > 0.01:
+                        raise accounts.AccountError("Cashfree order PAID verify nahi hua", 400)
+                    accounts.order_paid(oid, str(st.get("cf_payment_id") or oid), "cashfree")
+                    return self._json({"ok": True, "user": accounts.user_by_id(u["id"]),
+                                       "credits": o["credits"], "provider": "cashfree"})
+                pid_r, sig = str(b.get("razorpay_payment_id", "")), str(b.get("razorpay_signature", ""))
+                if not accounts.verify_payment_signature(oid, pid_r, sig):
+                    raise accounts.AccountError("Payment signature verify nahi hua", 400)
                 pay = accounts.razorpay_payment(pid_r)
                 if pay.get("order_id") != oid or pay.get("amount") != o["amount"] or pay.get("status") != "captured":
                     raise accounts.AccountError("Razorpay payment captured verify nahi hua", 400)
-                accounts.order_paid(oid, pid_r)
+                accounts.order_paid(oid, pid_r, "razorpay")
                 return self._json({"ok": True, "user": accounts.user_by_id(u["id"]),
-                                   "credits": o["credits"]})
+                                   "credits": o["credits"], "provider": "razorpay"})
             if p == ["ads", "complete"]:
                 u = self._require_user()
                 b = self._json_body()
@@ -552,7 +599,7 @@ class Handler(BaseHTTPRequestHandler):
         except accounts.AccountError as e:
             return self._json({"error": str(e)}, e.code)
         except urllib.error.HTTPError as e:
-            return self._json({"error": "Razorpay API error: " + str(e.code)}, 502)
+            return self._json({"error": "Payment API error: " + str(e.code)}, 502)
         except Exception as e:
             return self._json({"error": str(e)[:300]}, 400)
 

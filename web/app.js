@@ -904,7 +904,7 @@
     }, 700);
   }
 
-  // ---------- real accounts, credits, Razorpay, rewarded ads ----------
+  // ---------- real accounts, credits, Cashfree/Razorpay, rewarded ads ----------
   state.user = null;
   state.authTab = 'login';
   state.account = null;
@@ -912,6 +912,7 @@
     try {
       const d = await (await fetch('/api/auth/me')).json();
       state.user = d.user || null;
+      state.provider = d.provider || '';
       if (state.user) {
         $('authBtn').textContent = `👤 ${state.user.name.split(' ')[0]} · ${state.user.credits} cr`;
         $('priorityWrap').classList.remove('hidden');
@@ -927,17 +928,22 @@
     if (!r.ok) return;
     const d = await r.json();
     state.account = d;
+    state.provider = d.provider || '';
     $('balNum').textContent = d.user.credits;
     $('accName').textContent = d.user.name;
     $('accEmail').textContent = d.user.email;
     $('accPlan').textContent = d.user.plan;
+    $('payProviderLabel').textContent = d.provider === 'cashfree' ? 'Cashfree · UPI + Cards'
+      : d.provider === 'razorpay' ? 'Razorpay · UPI + Cards' : 'Cashfree / Razorpay';
+    $('phoneWrap').classList.toggle('hidden', d.provider !== 'cashfree');
+    if (d.user.phone) $('authPhone').value = d.user.phone;
     $('planCards').innerHTML = Object.entries(d.plans).map(([key, p]) =>
       `<div class="plan-card"><b>${esc(p.name)}</b><div class="price">${esc(p.price)}</div>` +
       `<small>${p.credits} credits · ${esc(p.tag)} · expire nahi</small>` +
-      `<button class="btn btn-primary btn-sm" data-plan="${key}" ${d.razorpay ? '' : 'disabled'}>Buy credits</button></div>`
+      `<button class="btn btn-primary btn-sm" data-plan="${key}" ${d.provider ? '' : 'disabled'}>Buy credits</button></div>`
     ).join('');
     $('planCards').querySelectorAll('[data-plan]').forEach(b => b.onclick = () => buyPlan(b.dataset.plan));
-    if (!d.razorpay) $('billingMsg').textContent = 'Razorpay merchant keys abhi set nahi hain — isliye Buy band hai. Free studio unlimited chal raha hai.';
+    if (!d.provider) $('billingMsg').textContent = 'Cashfree / Razorpay merchant keys abhi set nahi hain — isliye Buy band hai. Free studio unlimited chal raha hai.';
     $('adStatusText').textContent = d.ads
       ? `Aaj ${d.ad.used}/${d.ad.limit} ads claim hue · ${d.ad.remaining} baqi (${d.ad.per_ad} credits/ad). Reward callback ad-network se aata hai.`
       : 'Rewarded ads abhi activate nahi hain (ad network / CLIPZY_AD_SECRET connect nahi hua). Free studio unlimited hai.';
@@ -945,38 +951,52 @@
       `<div class="ledger-row"><span>${esc(l.reason)}</span><b>${l.delta > 0 ? '+' : ''}${l.delta}</b></div>`
     ).join('') || '<div class="muted">Abhi koi credit activity nahi.</div>';
   };
+  const loadScript = (src) => new Promise((res, rej) => {
+    if ([...document.scripts].some(s => s.src === src)) return res();
+    const s = document.createElement('script');
+    s.src = src; s.onload = res; s.onerror = () => rej(new Error('Checkout SDK load nahi hua'));
+    document.head.appendChild(s);
+  });
+  const verifyBilling = async body => {
+    const v = await fetch('/api/billing/verify', { method: 'POST',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const jd = await v.json();
+    $('billingMsg').textContent = v.ok
+      ? `✅ Payment verified! +${jd.credits} credits add ho gaye.`
+      : (jd.error || 'Verification pending — webhook se confirm hoga.');
+    await loadAuth();
+    if (v.ok) toast($('billingMsg'), '✅ Credits ready!');
+  };
   const buyPlan = async plan => {
-    $('billingMsg').textContent = '⏳ Razorpay order bana rahe hain...';
     try {
+      const body = { plan };
+      if (state.provider === 'cashfree') body.phone = $('authPhone').value.trim();
+      $('billingMsg').textContent = `⏳ ${(state.provider || 'Payment').toUpperCase()} order bana rahe hain...`;
       const r = await fetch('/api/billing/order', { method: 'POST',
-        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ plan }) });
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error || 'Order failed');
-      if (!window.Razorpay) {
-        await new Promise((res, rej) => {
-          const s = document.createElement('script');
-          s.src = 'https://checkout.razorpay.com/v1/checkout.js';
-          s.onload = res; s.onerror = () => rej(new Error('Razorpay checkout load nahi hua'));
-          document.head.appendChild(s);
+      if (d.provider === 'cashfree') {
+        await loadScript('https://sdk.cashfree.com/js/v3/cashfree.js');
+        const cf = window.Cashfree({ mode: d.mode });
+        const res = await cf.checkout({ paymentSessionId: d.payment_session_id, redirectTarget: '_modal' });
+        if (res?.error) {
+          $('billingMsg').textContent = 'Checkout band hua ya error aaya. Payment webhook se verify hoga.';
+          setTimeout(loadAuth, 3000);
+        } else {
+          await verifyBilling({ order_id: d.order_id, provider: 'cashfree' });
+        }
+      } else {
+        await loadScript('https://checkout.razorpay.com/v1/checkout.js');
+        const rz = new window.Razorpay({
+          key: d.key_id, amount: d.amount, currency: d.currency,
+          name: 'Clipzy Studio', description: `${d.name} · ${d.credits} credits (never expire)`,
+          order_id: d.order_id,
+          handler: resp => verifyBilling({ ...resp, provider: 'razorpay' }),
         });
+        rz.on('payment.failed', e => toast($('billingMsg'), 'Payment failed: ' + (e.error?.description || 'try again')));
+        rz.open();
       }
-      const rz = new window.Razorpay({
-        key: d.key_id, amount: d.amount, currency: d.currency,
-        name: 'Clipzy Studio', description: `${d.name} · ${d.credits} credits (never expire)`,
-        order_id: d.order_id,
-        handler: async resp => {
-          const v = await fetch('/api/billing/verify', { method: 'POST',
-            headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(resp) });
-          const jd = await v.json();
-          $('billingMsg').textContent = v.ok
-            ? `✅ Payment verified! +${jd.credits} credits add ho gaye.`
-            : (jd.error || 'Verification failed');
-          await loadAuth();
-          if (v.ok) toast($('billingMsg'), '✅ Credits ready!');
-        },
-      });
-      rz.on('payment.failed', e => toast($('billingMsg'), 'Payment failed: ' + (e.error?.description || 'try again')));
-      rz.open();
     } catch (e) { toast($('billingMsg'), e.message); }
   };
   const openAuth = async () => {

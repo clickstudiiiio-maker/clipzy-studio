@@ -443,12 +443,12 @@
     <section class="section alt" id="plans">
       <div class="wrap">
         <div class="sec-head"><span class="eyebrow">PLANS &amp; CREDITS</span><h3>Free studio abhi · Paid tiers roadmap</h3>
-          <p>Public demo par sab tools bilkul free, bina login aur bina watermark ke. <strong>Login / Sign up + credit ledger real hai</strong> (top-right 👤); Razorpay payment aur rewarded ads merchant keys milte hi activate honge — fake payment ya ad simulation nahi hai.</p></div>
+          <p>Public demo par sab tools bilkul free, bina login aur bina watermark ke. <strong>Login / Sign up + credit ledger real hai</strong> (top-right 👤); <strong>Cashfree (UPI + Cards)</strong> ya Razorpay payment aur rewarded ads merchant keys milte hi activate honge — fake payment ya ad simulation nahi hai.</p></div>
         <div class="steps-grid">
           <div class="step-card"><span class="num">FREE</span><h3>Current Studio</h3><p>Unlimited real renders, 14 caption styles, 14 music tracks, Whisper transcript, compilation, <a href="/tools">26+ converters</a>. No signup, no watermark.</p></div>
-          <div class="step-card"><span class="num">₹25/mo</span><h3>Explorer · 400 credits</h3><p>Razorpay-ready · Credits expire nahi honge, kabhi bhi cancel kar sakte ho. Merchant keys set hote hi Buy credits active.</p></div>
-          <div class="step-card"><span class="num">₹55/mo</span><h3>Explorer 3× · 1,200 credits</h3><p>Razorpay-ready · 3× credits, same never-expire aur cancel-anytime policy.</p></div>
-          <div class="step-card"><span class="num">₹250/mo</span><h3>Starter 10× · 4,000 credits</h3><p>Razorpay-ready · High-volume creators ke liye. Rewarded ads (4 ads → 80 credits) signed ad-network callback se chalenge.</p></div>
+          <div class="step-card"><span class="num">₹25/mo</span><h3>Explorer · 400 credits</h3><p>Cashfree / Razorpay ready · Credits expire nahi honge, kabhi bhi cancel kar sakte ho. Merchant keys set hote hi Buy credits active.</p></div>
+          <div class="step-card"><span class="num">₹55/mo</span><h3>Explorer 3× · 1,200 credits</h3><p>Cashfree / Razorpay ready · 3× credits, same never-expire aur cancel-anytime policy.</p></div>
+          <div class="step-card"><span class="num">₹250/mo</span><h3>Starter 10× · 4,000 credits</h3><p>Cashfree / Razorpay ready · High-volume creators ke liye. Rewarded ads (4 ads → 80 credits) signed ad-network callback se chalenge.</p></div>
         </div>
       </div>
     </section>
@@ -473,7 +473,7 @@
     </div>
   </footer>
 
-  <!-- ACCOUNT / CREDITS / RAZORPAY MODAL -->
+  <!-- ACCOUNT / CREDITS / CASHFREE + RAZORPAY MODAL -->
   <div class="modal hidden" id="authModal">
     <div class="modal-card">
       <div class="modal-head"><strong id="authModalTitle">Account</strong><button class="icon-btn" id="closeAuth">✕</button></div>
@@ -491,7 +491,8 @@
           <div><div class="eyebrow">CREDIT BALANCE</div><div class="bal-num" id="balNum">0</div><small>Credits kabhi expire nahi hote · Cancel anytime</small></div>
           <div class="bal-meta"><span id="accName"></span><br><span id="accEmail" class="muted"></span><br><span id="accPlan" class="tag">free</span></div>
         </div>
-        <div class="cat-head" style="margin-top:18px">Credits plans (Razorpay)</div>
+        <div class="field hidden" id="phoneWrap" style="margin-top:14px"><label>Mobile number <span class="muted">Cashfree UPI / checkout ke liye · 10 digits</span></label><input id="authPhone" type="tel" inputmode="numeric" placeholder="9876543210" autocomplete="tel" /></div>
+        <div class="cat-head" style="margin-top:18px">Credits plans (<span id="payProviderLabel">Cashfree / Razorpay</span>)</div>
         <div id="planCards" class="plan-grid"></div>
         <div class="tr-status" id="billingMsg"></div>
         <div class="cat-head" style="margin-top:18px">🎬 Rewarded ads · 4 ads = 80 credits</div>

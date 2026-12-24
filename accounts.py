@@ -1,8 +1,8 @@
-"""Real accounts, sessions, credit ledger, Razorpay orders and rewarded-ad claims.
+"""Real accounts, sessions, credit ledger, Cashfree/Razorpay orders and rewarded-ad claims.
 
 Storage: SQLite by default; PostgreSQL when DATABASE_URL is set (e.g. free Neon).
-No fake payments: Razorpay order creation + HMAC signature verification go through
-the real Razorpay REST API and are only enabled when merchant keys are configured.
+No fake payments: order creation + HMAC webhook/signature verification go through
+the real Cashfree or Razorpay REST API and are only enabled when merchant keys exist.
 """
 from __future__ import annotations
 
@@ -16,10 +16,10 @@ import secrets
 import sqlite3
 import threading
 import time
+import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import urlencode
 
 LOCK = threading.RLock()
 DB_PATH = Path(os.environ.get("CLIPZY_DB", "") or
@@ -29,6 +29,10 @@ DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
 RAZORPAY_KEY = os.environ.get("CLIPZY_RAZORPAY_KEY_ID", "").strip()
 RAZORPAY_SECRET = os.environ.get("CLIPZY_RAZORPAY_SECRET", "").strip()
 WEBHOOK_SECRET = os.environ.get("CLIPZY_RAZORPAY_WEBHOOK_SECRET", "").strip()
+CASHFREE_ID = os.environ.get("CLIPZY_CASHFREE_CLIENT_ID", "").strip()
+CASHFREE_SECRET = os.environ.get("CLIPZY_CASHFREE_CLIENT_SECRET", "").strip()
+CASHFREE_SANDBOX = os.environ.get("CLIPZY_CASHFREE_SANDBOX", "") == "1"
+PAY_PROVIDER = os.environ.get("CLIPZY_PAY_PROVIDER", "").strip().lower()
 ADS_ENABLED = os.environ.get("CLIPZY_ADS_ENABLED", "") == "1"
 AD_SECRET = os.environ.get("CLIPZY_AD_SECRET", "").strip()
 SESSION_DAYS = 30
@@ -51,6 +55,26 @@ class AccountError(Exception):
 
 def razorpay_configured() -> bool:
     return bool(RAZORPAY_KEY and RAZORPAY_SECRET)
+
+
+def cashfree_configured() -> bool:
+    return bool(CASHFREE_ID and CASHFREE_SECRET)
+
+
+def active_provider() -> str:
+    """Chosen payment provider: CLIPZY_PAY_PROVIDER, else auto-detect configured keys."""
+    if PAY_PROVIDER in ("cashfree", "razorpay"):
+        return PAY_PROVIDER if (cashfree_configured() if PAY_PROVIDER == "cashfree"
+                                else razorpay_configured()) else ""
+    if cashfree_configured():
+        return "cashfree"
+    if razorpay_configured():
+        return "razorpay"
+    return ""
+
+
+def billing_configured() -> bool:
+    return bool(active_provider())
 
 
 def ads_configured() -> bool:
@@ -109,7 +133,7 @@ def init():
         id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT NOT NULL,
         pass_hash TEXT NOT NULL, credits INTEGER NOT NULL DEFAULT 0,
         total_credits INTEGER NOT NULL DEFAULT 0, plan TEXT NOT NULL DEFAULT 'free',
-        created REAL NOT NULL)""")
+        phone TEXT NOT NULL DEFAULT '', created REAL NOT NULL)""")
     _exec("""CREATE TABLE IF NOT EXISTS sessions (
         token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires REAL NOT NULL)""")
     _exec(f"""CREATE TABLE IF NOT EXISTS ledger (
@@ -119,9 +143,16 @@ def init():
         razorpay_order_id TEXT PRIMARY KEY, user_id TEXT NOT NULL,
         plan TEXT NOT NULL, amount INTEGER NOT NULL, credits INTEGER NOT NULL,
         status TEXT NOT NULL DEFAULT 'created', payment_id TEXT NOT NULL DEFAULT '',
-        created REAL NOT NULL)""")
+        provider TEXT NOT NULL DEFAULT 'razorpay', created REAL NOT NULL)""")
     _exec(f"""CREATE TABLE IF NOT EXISTS ad_claims (
         id {serial}, user_id TEXT NOT NULL, day TEXT NOT NULL, created REAL NOT NULL)""")
+    for col, typ in (("phone", "TEXT NOT NULL DEFAULT ''"),
+                     ("provider", "TEXT NOT NULL DEFAULT 'razorpay'")):
+        table = "users" if col == "phone" else "orders"
+        try:
+            _exec(f"ALTER TABLE {table} ADD COLUMN {col} {typ}")
+        except Exception:
+            pass  # column already exists on older databases
 
 
 def _hash_pw(password: str, salt: bytes | None = None) -> str:
@@ -145,7 +176,24 @@ def _verify_pw(password: str, stored: str) -> bool:
 def _public(u: dict) -> dict:
     return {"id": u["id"], "email": u["email"], "name": u["name"],
             "credits": u["credits"], "total_credits": u["total_credits"],
-            "plan": u["plan"], "created": u["created"]}
+            "plan": u["plan"], "phone": u.get("phone", ""), "created": u["created"]}
+
+
+def norm_phone(raw) -> str:
+    s = re.sub(r"[\s\-()]", "", str(raw or ""))
+    if s.startswith("+91"):
+        s = s[3:]
+    elif s.startswith("91") and len(s) == 12:
+        s = s[2:]
+    if not re.fullmatch(r"[6-9]\d{9}", s):
+        raise AccountError("Cashfree checkout ke liye 10-digit Indian mobile number daalo", 400)
+    return s
+
+
+def set_phone(user_id: str, raw) -> str:
+    phone = norm_phone(raw)
+    _exec("UPDATE users SET phone=%s WHERE id=%s", (phone, user_id))
+    return phone
 
 
 def signup(name: str, email: str, password: str) -> dict:
@@ -230,27 +278,30 @@ def ledger(user_id: str, limit: int = 30) -> list[dict]:
                 "ORDER BY id DESC LIMIT %s", (user_id, int(limit)))
 
 
-def order_create(user_id: str, razorpay_order_id: str, plan: str, amount: int, credits: int):
-    _exec("INSERT INTO orders (razorpay_order_id,user_id,plan,amount,credits,status,created) "
-          "VALUES (%s,%s,%s,%s,%s,'created',%s)",
-          (razorpay_order_id, user_id, plan, amount, credits, time.time()))
+def order_create(user_id: str, order_id: str, plan: str, amount: int, credits: int,
+                 provider: str = "razorpay"):
+    _exec("INSERT INTO orders (razorpay_order_id,user_id,plan,amount,credits,status,provider,created) "
+          "VALUES (%s,%s,%s,%s,%s,'created',%s,%s)",
+          (order_id, user_id, plan, amount, credits, provider, time.time()))
 
 
-def order_get(razorpay_order_id: str) -> dict | None:
-    return _one("SELECT * FROM orders WHERE razorpay_order_id=%s", (razorpay_order_id,))
+def order_get(order_id: str) -> dict | None:
+    return _one("SELECT * FROM orders WHERE razorpay_order_id=%s", (order_id,))
 
 
-def order_paid(razorpay_order_id: str, payment_id: str) -> dict | None:
+def order_paid(order_id: str, payment_id: str, provider: str = "") -> dict | None:
     """Mark an order paid + grant credits exactly once (idempotent)."""
     with LOCK:
-        o = order_get(razorpay_order_id)
+        o = order_get(order_id)
         if not o or o["status"] == "paid":
             return None
-        _exec("UPDATE orders SET status='paid',payment_id=%s WHERE razorpay_order_id=%s",
-              (payment_id, razorpay_order_id))
+        prov = provider or o.get("provider") or "razorpay"
+        _exec("UPDATE orders SET status='paid',payment_id=%s,provider=%s WHERE razorpay_order_id=%s",
+              (payment_id, prov, order_id))
         _exec("UPDATE users SET plan=%s WHERE id=%s", (o["plan"], o["user_id"]))
-        credit(o["user_id"], o["credits"], "Razorpay payment · " + PLANS.get(o["plan"], {}).get("name", o["plan"]),
-               razorpay_order_id)
+        label = prov.capitalize()
+        credit(o["user_id"], o["credits"], f"{label} payment · " + PLANS.get(o["plan"], {}).get("name", o["plan"]),
+               order_id)
         return o
 
 
@@ -299,17 +350,18 @@ def razorpay_order(user_id: str, plan: str) -> dict:
         if hasattr(e, "read"):
             detail = e.read().decode("utf-8", "replace")[:200]
         raise AccountError("Razorpay order create failed: " + (detail or str(e)), 502)
-    order_create(user_id, r["id"], plan, cfg["amount"], cfg["credits"])
-    return {"order_id": r["id"], "amount": cfg["amount"], "currency": "INR",
-            "key_id": RAZORPAY_KEY, "credits": cfg["credits"], "plan": plan,
-            "name": cfg["name"], "description": "Clipzy Studio credits (never expire)"}
+    order_create(user_id, r["id"], plan, cfg["amount"], cfg["credits"], "razorpay")
+    return {"provider": "razorpay", "order_id": r["id"], "amount": cfg["amount"],
+            "currency": "INR", "key_id": RAZORPAY_KEY, "credits": cfg["credits"],
+            "plan": plan, "name": cfg["name"],
+            "description": "Clipzy Studio credits (never expire)"}
 
 
 def razorpay_payment(payment_id: str) -> dict:
     """Fetch authoritative payment status/amount from Razorpay."""
     if not razorpay_configured():
         raise AccountError("Razorpay configured nahi hai", 503)
-    if not re.fullmatch(r"pay_[A-Za-z0-9]+", str(payment_id or "")):
+    if not re.fullmatch(r"pay_[A-Za-z0-9_]+", str(payment_id or "")):
         raise AccountError("Invalid payment id", 400)
     auth = base64.b64encode(f"{RAZORPAY_KEY}:{RAZORPAY_SECRET}".encode()).decode()
     req = urllib.request.Request(f"https://api.razorpay.com/v1/payments/{payment_id}",
@@ -330,6 +382,90 @@ def verify_webhook(raw: bytes, signature: str) -> bool:
     if not WEBHOOK_SECRET:
         return False
     expected = hmac.new(WEBHOOK_SECRET.encode(), raw, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, str(signature or "").strip())
+
+
+# ---------------------------- Real Cashfree REST ----------------------------
+CF_BASE = "https://sandbox.cashfree.com/pg" if CASHFREE_SANDBOX else "https://api.cashfree.com/pg"
+CF_VERSION = "2025-01-01"
+
+
+def _cf_headers() -> dict:
+    return {"x-client-id": CASHFREE_ID, "x-client-secret": CASHFREE_SECRET,
+            "x-api-version": CF_VERSION, "Content-Type": "application/json",
+            "Accept": "application/json"}
+
+
+def _cf_get(path: str) -> dict:
+    req = urllib.request.Request(CF_BASE + path, headers=_cf_headers())
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        return json.load(resp)
+
+
+def cashfree_order(user_id: str, plan: str, phone: str, return_url: str = "") -> dict:
+    if not cashfree_configured():
+        raise AccountError("Cashfree abhi configure nahi hai (merchant keys nahi hain).", 503)
+    cfg = PLANS.get(plan)
+    if not cfg:
+        raise AccountError("Unknown plan", 400)
+    u = _one("SELECT * FROM users WHERE id=%s", (user_id,))
+    if not u:
+        raise AccountError("User nahi mila", 404)
+    phone = set_phone(user_id, phone) if phone else u.get("phone", "")
+    phone = norm_phone(phone)
+    oid = f"clipzy_{user_id}_{secrets.token_hex(5)}"
+    body = {
+        "order_id": oid,
+        "order_amount": round(cfg["amount"] / 100, 2),
+        "order_currency": "INR",
+        "customer_details": {"customer_id": user_id, "customer_name": u["name"],
+                             "customer_email": u["email"], "customer_phone": phone},
+    }
+    if return_url:
+        body["order_meta"] = {"return_url": return_url}
+    req = urllib.request.Request(CF_BASE + "/orders", data=json.dumps(body).encode(),
+                                 method="POST", headers=_cf_headers())
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            r = json.load(resp)
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode("utf-8", "replace")[:240]
+        raise AccountError("Cashfree order create failed: " + detail, 502)
+    except Exception as e:
+        raise AccountError("Cashfree order create failed: " + str(e)[:200], 502)
+    session_id = r.get("payment_session_id", "")
+    if not session_id:
+        raise AccountError("Cashfree ne payment_session_id nahi diya", 502)
+    order_create(user_id, oid, plan, cfg["amount"], cfg["credits"], "cashfree")
+    return {"provider": "cashfree", "mode": "sandbox" if CASHFREE_SANDBOX else "production",
+            "order_id": oid, "payment_session_id": session_id, "amount": cfg["amount"],
+            "currency": "INR", "credits": cfg["credits"], "plan": plan, "name": cfg["name"],
+            "description": "Clipzy Studio credits (never expire)"}
+
+
+def cashfree_order_status(order_id: str) -> dict:
+    """Authoritative server-side order status from Cashfree."""
+    if not cashfree_configured():
+        raise AccountError("Cashfree configured nahi hai", 503)
+    if not re.fullmatch(r"clipzy_[a-f0-9]{16}_[a-f0-9]{10}", str(order_id or "")):
+        raise AccountError("Invalid Cashfree order id", 400)
+    return _cf_get("/orders/" + order_id)
+
+
+def verify_cashfree_webhook(raw: bytes, ts: str, signature: str) -> bool:
+    """HMAC-SHA256(x-webhook-timestamp + rawBody, clientSecret) -> base64."""
+    if not CASHFREE_SECRET or not ts:
+        return False
+    try:
+        t = float(ts)
+        if t > 1e12:
+            t /= 1000.0
+        if abs(time.time() - t) > 600:
+            return False
+    except Exception:
+        return False
+    expected = base64.b64encode(hmac.new(CASHFREE_SECRET.encode(),
+                                         ts.encode() + raw, hashlib.sha256).digest()).decode()
     return hmac.compare_digest(expected, str(signature or "").strip())
 
 

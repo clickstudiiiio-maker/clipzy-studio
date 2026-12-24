@@ -1,10 +1,11 @@
-# Clipzy Studio — Real Login / Credits / Razorpay / Rewarded Ads
+# Clipzy Studio — Real Login / Credits / Cashfree + Razorpay / Rewarded Ads
 
 Creator: **Hariom Shakhya**
 
 Ye system **real** hai: password scrypt hashing, HttpOnly signed sessions, SQLite/Postgres ledger,
-Razorpay se real order creation + HMAC signature + payment capture verification, aur rate-limited
-rewarded-ad credit callback. Koi fake "pay button", fake ad timer ya demo balance nahi hai.
+**Cashfree** ya **Razorpay** se real order creation + HMAC signature/webhook verification + payment
+status verification, aur rate-limited rewarded-ad credit callback. Koi fake "pay button", fake ad
+timer ya demo balance nahi hai.
 
 > **Free studio** hamesha bina login aur bina watermark ke unlimited chalega.
 > Account optional hai — isme credits, plan history aur activity ledger milta hai.
@@ -18,42 +19,75 @@ Accounts permanent rakhne ke liye free **Neon PostgreSQL** use karo:
 1. https://neon.tech par free account banao → ek project + database `clipzy` banao.
 2. Connection string copy karo (`postgresql://user:pass@ep-....neon.tech/clipzy?sslmode=require`).
 3. Render dashboard → Environment → `DATABASE_URL` add karo.
-4. `requirements.txt` me `psycopg2-binary` pehle se hai; restart par tables auto-create ho jayengi.
+4. `requirements.txt` me `psycopg2-binary` pehle se hai; restart par tables auto-create/migrate ho jayengi.
 
-Local testing ke liye kuch nahi karna: `CLIPZY_DB` default `$TMPDIR/clipzy-studio-data/clipzy.sqlite3` hai.
+Local testing ke liye kuch nahi karna: DB default `<DATA>/clipzy.sqlite3` hai.
 
-## 2) Razorpay activate karna
+## 2) Payment provider: Cashfree (Recommended) ya Razorpay
 
-1. https://dashboard.razorpay.com par **Live** (ya Test) account banao → KYC complete karo.
-2. Settings → API Keys → **Generate Key ID / Key Secret**.
-3. Settings → Webhooks → **Add Webhook**:
-   - Webhook URL: `https://clipzy-studio-bxp9.onrender.com/api/billing/webhook`
-   - Events: `payment.captured`, `order.paid`, `payment.failed`
-   - Webhook secret copy karo.
-4. Render Environment me ye 3 vars set karo:
+`CLIPZY_PAY_PROVIDER` se choose karo (`cashfree` / `razorpay`). Agar chhoda to jiske keys set hon woh
+auto-active ho jata hai (**Cashfree priority**). Dono ke keys ho to ek hi time par ek provider active.
+
+### Option A — Cashfree (UPI + Cards + Netbanking)
+
+1. https://merchant.cashfree.com par account banao → KYC complete karo.
+2. **Developers → API Keys** se `App ID` (Client ID) aur `Secret Key` copy karo.
+3. **Developers → Webhooks** me webhook URL add karo:
+   `https://clipzy-studio-bxp9.onrender.com/api/billing/webhook`
+   Event: `PAYMENT_SUCCESS_WEBHOOK` (ya all payment events).
+4. **Developers → Whitelisted Domains** me apna domain add karo
+   (`clipzy-studio-bxp9.onrender.com` aur custom domain, agar hai).
+5. Render Environment me set karo:
 
 | Variable | Value |
 |---|---|
+| `CLIPZY_PAY_PROVIDER` | `cashfree` |
+| `CLIPZY_CASHFREE_CLIENT_ID` | App ID / Client ID |
+| `CLIPZY_CASHFREE_CLIENT_SECRET` | Secret Key |
+| `CLIPZY_CASHFREE_SANDBOX` | `1` sirf sandbox testing ke liye; production ke liye chhodo ya `0` |
+
+6. Manual Re-deploy karo. Account modal me **Mobile number** field aayegi (Cashfree order API ko
+   10-digit Indian phone chahiye) aur **Buy credits** buttons active honge.
+
+**Checkout flow (Cashfree):**
+1. `POST /api/billing/order {"plan":"explorer","phone":"9876543210"}` →
+   `POST https://api.cashfree.com/pg/orders` (`x-client-id`, `x-client-secret`, `x-api-version: 2025-01-01`)
+   → `order_id` + `payment_session_id`.
+2. Browser me official `https://sdk.cashfree.com/js/v3/cashfree.js` →
+   `Cashfree({mode}).checkout({paymentSessionId, redirectTarget:'_modal'})`.
+3. `POST /api/billing/verify {"order_id":"...","provider":"cashfree"}` →
+   `GET /pg/orders/{order_id}` se `order_status == PAID` aur amount match verify.
+4. `/api/billing/webhook` → `x-webhook-signature = Base64(HMAC_SHA256(x-webhook-timestamp + rawBody, clientSecret))`,
+   timestamp freshness check, `PAYMENT_SUCCESS_WEBHOOK` + `payment_status == SUCCESS` + amount match.
+5. `order_paid()` **idempotent** (double credit nahi) → ledger entry + plan update.
+
+> Sandbox testing ke liye Cashfree Dev Studio se test order pay kar sakte ho; live keys ke bina real
+> payment nahi hota. Webhook alag URL chahiye to `/api/billing/webhook/cashfree` bhi available hai.
+
+### Option B — Razorpay (UPI + Cards)
+
+1. https://dashboard.razorpay.com → Live/Test account → KYC → **API Keys** generate karo.
+2. Settings → Webhooks → `https://clipzy-studio-bxp9.onrender.com/api/billing/webhook`,
+   events `payment.captured`, `order.paid`, secret copy karo.
+3. Render Environment me set karo:
+
+| Variable | Value |
+|---|---|
+| `CLIPZY_PAY_PROVIDER` | `razorpay` |
 | `CLIPZY_RAZORPAY_KEY_ID` | `rzp_live_...` ya `rzp_test_...` |
 | `CLIPZY_RAZORPAY_SECRET` | API secret |
 | `CLIPZY_RAZORPAY_WEBHOOK_SECRET` | Webhook secret |
 
-5. Manual Re-deploy karo. Account modal me **Buy credits** buttons active ho jayenge.
+Checkout: `POST /api/billing/order` → Razorpay `/v1/orders` → `checkout.js` →
+`POST /api/billing/verify` me `HMAC_SHA256(order_id|payment_id, secret)` + `/v1/payments/<id>` se
+`captured` + amount match → webhook `X-Razorpay-Signature` → idempotent credit grant.
 
-### Exact plans (configurable in `accounts.py` → `PLANS`)
+### Exact plans (dono providers ke liye same; `accounts.py` → `PLANS`)
 | Plan | Price | Credits |
 |---|---:|---:|
 | Explorer | ₹25 | 400 |
 | Explorer 3× | ₹55 | 1,200 |
 | Starter 10× | ₹250 | 4,000 |
-
-### Payment flow (real, server-verified)
-1. `POST /api/billing/order {"plan":"explorer"}` → server Razorpay `/v1/orders` call karta hai.
-2. Browser me official `checkout.js` checkout khulta hai.
-3. `POST /api/billing/verify` → `HMAC_SHA256(order_id|payment_id, secret)` verify +
-   Razorpay `/v1/payments/<id>` se `status=captured` aur amount match check.
-4. `/api/billing/webhook` → `X-Razorpay-Signature` verify, **`order_paid()` idempotent** (double-credit nahi).
-5. Ledger me entry + plan update.
 
 ## 3) Rewarded ads (4 ads = 80 credits)
 
@@ -79,7 +113,7 @@ Bina configured ad network ke ye endpoint `403` deta hai — fake "ad dekha" but
 ## 5) API quick reference
 - `GET /api/auth/me`, `GET /api/account`, `GET /api/billing/plans`
 - `POST /api/auth/signup`, `POST /api/auth/login`, `POST /api/auth/logout`
-- `POST /api/billing/order`, `POST /api/billing/verify`, `POST /api/billing/webhook`
+- `POST /api/billing/order`, `POST /api/billing/verify`, `POST /api/billing/webhook` (`/cashfree`)
 - `POST /api/ads/complete`, `POST /api/credits/use`
 
 Sessions: `clipzy_sid` HttpOnly + SameSite=Lax + Secure (HTTPS), 30 din; password `scrypt` (N=16384).
