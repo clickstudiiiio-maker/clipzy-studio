@@ -1,6 +1,7 @@
 # Clipzy Studio — Real Cliphi-style working website
 
 Chrome mein chalne wali asli (non-simulated) long-video-to-short-clips app.
+**Creator: Hariom Shakhya**
 
 ## Chalana
 ```sh
