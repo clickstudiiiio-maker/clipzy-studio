@@ -4,6 +4,7 @@ Uses yt-dlp + ffmpeg + libass. No third-party Python packages.
 """
 from __future__ import annotations
 
+import hmac
 import json
 import mimetypes
 import os
@@ -253,7 +254,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
         if extra:
-            for k, v in extra.items():
+            items = extra.items() if isinstance(extra, dict) else extra
+            for k, v in items:
                 self.send_header(k, v)
         self.end_headers()
         if self.command != "HEAD":
@@ -296,6 +298,48 @@ class Handler(BaseHTTPRequestHandler):
             return True
         host = self.headers.get("X-Forwarded-Host") or self.headers.get("Host", "")
         return urlparse(origin).netloc == host
+
+    def _oauth_cookie(self, state: str = "", max_age: int = 0) -> str:
+        secure = "; Secure" if self.headers.get("X-Forwarded-Proto", "http").split(",")[0].strip() == "https" else ""
+        return f"clipzy_oauth={state}; HttpOnly; SameSite=Lax; Path=/; Max-Age={max_age}{secure}"
+
+    def _redirect(self, location: str, extra=None):
+        h = [("Location", location)] + (list(extra.items()) if isinstance(extra, dict) else list(extra or []))
+        return self._send(302, b"", "text/plain; charset=utf-8", h)
+
+    def _google_callback(self, qs):
+        def fail(msg):
+            from urllib.parse import quote
+            return self._redirect("/?google_error=" + quote(msg[:80]),
+                                  extra={"Set-Cookie": self._oauth_cookie("", 0)})
+        if not accounts.google_configured():
+            return fail("google_not_configured")
+        code = (qs.get("code") or [""])[0]
+        state = (qs.get("state") or [""])[0]
+        raw = self.headers.get("Cookie", "")
+        cookie_state = ""
+        for part in raw.split(";"):
+            k, _, v = part.strip().partition("=")
+            if k == "clipzy_oauth":
+                cookie_state = v.strip()
+        if not state or not cookie_state or not hmac.compare_digest(state, cookie_state):
+            return fail("invalid_state")
+        if not accounts.oauth_state_consume(state):
+            return fail("expired_state")
+        try:
+            redirect_uri = accounts.GOOGLE_REDIRECT_URI or self._public_url() + "/api/auth/google/callback"
+            tokens = accounts.google_exchange(code, redirect_uri)
+            ident = accounts.google_identity(tokens)
+            u = accounts.oauth_upsert(ident.get("sub", ""), ident.get("email", ""), ident.get("name", ""))
+            tok = accounts.session_create(u["id"])
+            return self._redirect("/?google=ok", extra=[
+                ("Set-Cookie", self._cookie(tok, accounts.SESSION_DAYS * 86400)),
+                ("Set-Cookie", self._oauth_cookie("", 0)),
+            ])
+        except Exception as e:
+            import sys
+            print("[google oauth] " + type(e).__name__ + ": " + str(e)[:200], file=sys.stderr)
+            return fail("google_failed")
 
     def _require_user(self) -> dict:
         if not self._origin_ok():
@@ -422,11 +466,21 @@ class Handler(BaseHTTPRequestHandler):
         return f"{proto}://{host}" if host else ""
 
     def api_get(self, parts, qs):
+        if parts == ["auth", "google", "start"]:
+            if not accounts.google_configured():
+                return self._json({"error": "Google Sign-In abhi configure nahi hai (CLIPZY_GOOGLE_CLIENT_ID / SECRET set karo)."}, 503)
+            state = accounts.oauth_state_new()
+            redirect_uri = accounts.GOOGLE_REDIRECT_URI or self._public_url() + "/api/auth/google/callback"
+            return self._redirect(accounts.google_auth_url(redirect_uri, state),
+                                  extra={"Set-Cookie": self._oauth_cookie(state, 600)})
+        if parts == ["auth", "google", "callback"]:
+            return self._google_callback(qs)
         if parts == ["auth", "me"]:
             u = self._auth_user()
             return self._json({"user": u, "provider": accounts.active_provider(),
                                "razorpay": accounts.razorpay_configured(),
                                "cashfree": accounts.cashfree_configured(),
+                               "google": accounts.google_configured(),
                                "ads": accounts.ads_configured(), "plans": accounts.PLANS,
                                "ad_info": accounts.ad_status(u["id"]) if u else None})
         if parts == ["billing", "plans"]:

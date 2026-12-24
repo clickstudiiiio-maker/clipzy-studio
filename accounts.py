@@ -20,6 +20,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlencode
 
 LOCK = threading.RLock()
 DB_PATH = Path(os.environ.get("CLIPZY_DB", "") or
@@ -33,6 +34,9 @@ CASHFREE_ID = os.environ.get("CLIPZY_CASHFREE_CLIENT_ID", "").strip()
 CASHFREE_SECRET = os.environ.get("CLIPZY_CASHFREE_CLIENT_SECRET", "").strip()
 CASHFREE_SANDBOX = os.environ.get("CLIPZY_CASHFREE_SANDBOX", "") == "1"
 PAY_PROVIDER = os.environ.get("CLIPZY_PAY_PROVIDER", "").strip().lower()
+GOOGLE_CLIENT_ID = os.environ.get("CLIPZY_GOOGLE_CLIENT_ID", "").strip()
+GOOGLE_CLIENT_SECRET = os.environ.get("CLIPZY_GOOGLE_CLIENT_SECRET", "").strip()
+GOOGLE_REDIRECT_URI = os.environ.get("CLIPZY_GOOGLE_REDIRECT_URI", "").strip()
 ADS_ENABLED = os.environ.get("CLIPZY_ADS_ENABLED", "") == "1"
 AD_SECRET = os.environ.get("CLIPZY_AD_SECRET", "").strip()
 SESSION_DAYS = 30
@@ -75,6 +79,10 @@ def active_provider() -> str:
 
 def billing_configured() -> bool:
     return bool(active_provider())
+
+
+def google_configured() -> bool:
+    return bool(GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET)
 
 
 def ads_configured() -> bool:
@@ -133,7 +141,10 @@ def init():
         id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT NOT NULL,
         pass_hash TEXT NOT NULL, credits INTEGER NOT NULL DEFAULT 0,
         total_credits INTEGER NOT NULL DEFAULT 0, plan TEXT NOT NULL DEFAULT 'free',
-        phone TEXT NOT NULL DEFAULT '', created REAL NOT NULL)""")
+        phone TEXT NOT NULL DEFAULT '', google_sub TEXT NOT NULL DEFAULT '',
+        created REAL NOT NULL)""")
+    _exec("""CREATE TABLE IF NOT EXISTS oauth_states (
+        state TEXT PRIMARY KEY, expires REAL NOT NULL)""")
     _exec("""CREATE TABLE IF NOT EXISTS sessions (
         token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires REAL NOT NULL)""")
     _exec(f"""CREATE TABLE IF NOT EXISTS ledger (
@@ -146,9 +157,9 @@ def init():
         provider TEXT NOT NULL DEFAULT 'razorpay', created REAL NOT NULL)""")
     _exec(f"""CREATE TABLE IF NOT EXISTS ad_claims (
         id {serial}, user_id TEXT NOT NULL, day TEXT NOT NULL, created REAL NOT NULL)""")
-    for col, typ in (("phone", "TEXT NOT NULL DEFAULT ''"),
-                     ("provider", "TEXT NOT NULL DEFAULT 'razorpay'")):
-        table = "users" if col == "phone" else "orders"
+    for table, col, typ in (("users", "phone", "TEXT NOT NULL DEFAULT ''"),
+                            ("users", "google_sub", "TEXT NOT NULL DEFAULT ''"),
+                            ("orders", "provider", "TEXT NOT NULL DEFAULT 'razorpay'")):
         try:
             _exec(f"ALTER TABLE {table} ADD COLUMN {col} {typ}")
         except Exception:
@@ -220,6 +231,8 @@ def signup(name: str, email: str, password: str) -> dict:
 
 def login(email: str, password: str) -> dict:
     u = _one("SELECT * FROM users WHERE email=%s", (str(email or "").strip().lower(),))
+    if u and str(u["pass_hash"]).startswith("oauth:"):
+        raise AccountError("Ye account Google se bana hai — 'Continue with Google' use karo", 400)
     if not u or not _verify_pw(str(password or ""), u["pass_hash"]):
         raise AccountError("Email ya password galat hai", 401)
     return _public(u)
@@ -480,3 +493,92 @@ def verify_ad_token(user_id: str, token: str, ts: str) -> bool:
         return False
     expected = hmac.new(AD_SECRET.encode(), f"{user_id}|{ts}".encode(), hashlib.sha256).hexdigest()
     return hmac.compare_digest(expected, str(token or "").strip())
+
+
+# ---------------------------- Real Google OAuth 2.0 ----------------------------
+def oauth_state_new() -> str:
+    state = secrets.token_urlsafe(24)
+    _exec("INSERT INTO oauth_states (state,expires) VALUES (%s,%s)", (state, time.time() + 600))
+    _exec("DELETE FROM oauth_states WHERE expires < %s", (time.time(),))
+    return state
+
+
+def oauth_state_consume(state: str) -> bool:
+    state = str(state or "")
+    if not state:
+        return False
+    with LOCK:
+        s = _one("SELECT * FROM oauth_states WHERE state=%s", (state,))
+        if not s or s["expires"] < time.time():
+            return False
+        _exec("DELETE FROM oauth_states WHERE state=%s", (state,))
+        return True
+
+
+def google_auth_url(redirect_uri: str, state: str) -> str:
+    q = urlencode({"client_id": GOOGLE_CLIENT_ID, "redirect_uri": redirect_uri,
+                   "response_type": "code", "scope": "openid email profile",
+                   "state": state, "prompt": "select_account", "access_type": "online"})
+    return "https://accounts.google.com/o/oauth2/v2/auth?" + q
+
+
+def _json_url(url: str, data: bytes | None = None, headers: dict | None = None, method: str = "GET") -> dict:
+    req = urllib.request.Request(url, data=data, method=method, headers=headers or {})
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        return json.load(resp)
+
+
+def google_exchange(code: str, redirect_uri: str) -> dict:
+    """Exchange authorization code for tokens using server-side client secret."""
+    if not google_configured():
+        raise AccountError("Google Sign-In configure nahi hai", 503)
+    body = urlencode({"code": str(code or ""), "client_id": GOOGLE_CLIENT_ID,
+                      "client_secret": GOOGLE_CLIENT_SECRET, "redirect_uri": redirect_uri,
+                      "grant_type": "authorization_code"}).encode()
+    return _json_url("https://oauth2.googleapis.com/token", data=body, method="POST",
+                     headers={"Content-Type": "application/x-www-form-urlencoded"})
+
+
+def google_identity(tokens: dict) -> dict:
+    """Validate Google id_token via Google's tokeninfo endpoint, else userinfo."""
+    id_token = tokens.get("id_token", "")
+    if id_token:
+        info = _json_url("https://oauth2.googleapis.com/tokeninfo?" +
+                         urlencode({"id_token": id_token}))
+        if info.get("aud") != GOOGLE_CLIENT_ID:
+            raise AccountError("Google token audience mismatch", 401)
+        if info.get("iss") not in ("accounts.google.com", "https://accounts.google.com"):
+            raise AccountError("Google issuer invalid", 401)
+        if str(info.get("email_verified", "")).lower() != "true":
+            raise AccountError("Google email verified nahi hai", 401)
+        return info
+    access = tokens.get("access_token", "")
+    if not access:
+        raise AccountError("Google se token nahi mila", 401)
+    info = _json_url("https://www.googleapis.com/oauth2/v3/userinfo",
+                     headers={"Authorization": "Bearer " + access})
+    if not info.get("sub") or not info.get("email") or not info.get("email_verified"):
+        raise AccountError("Google profile verify nahi hua", 401)
+    return info
+
+
+def oauth_upsert(sub: str, email: str, name: str) -> dict:
+    """Find or create a real account from a verified Google identity."""
+    sub = str(sub or "").strip()
+    email = str(email or "").strip().lower()
+    name = str(name or "").strip()[:60] or email.split("@")[0]
+    if not sub or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+        raise AccountError("Google identity incomplete hai", 400)
+    with LOCK:
+        u = _one("SELECT * FROM users WHERE google_sub=%s", (sub,))
+        if u:
+            return _public(u)
+        u = _one("SELECT * FROM users WHERE email=%s", (email,))
+        if u:
+            _exec("UPDATE users SET google_sub=%s WHERE id=%s", (sub, u["id"]))
+            return _public(_one("SELECT * FROM users WHERE id=%s", (u["id"],)))
+        uid = secrets.token_hex(8)
+        _exec("INSERT INTO users (id,email,name,pass_hash,credits,total_credits,plan,google_sub,created) "
+              "VALUES (%s,%s,%s,%s,0,0,'free',%s,%s)",
+              (uid, email, name, "oauth:google", sub, time.time()))
+        return _public(_one("SELECT * FROM users WHERE id=%s", (uid,)))

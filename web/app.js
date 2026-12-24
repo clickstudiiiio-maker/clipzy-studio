@@ -913,6 +913,10 @@
       const d = await (await fetch('/api/auth/me')).json();
       state.user = d.user || null;
       state.provider = d.provider || '';
+      state.google = !!d.google;
+      $('googleNote').textContent = state.google
+        ? 'Google account se 1-click login · password nahi chahiye'
+        : 'Google Sign-In keys set hote hi 1-click active ho jayega · abhi email se use karo';
       if (state.user) {
         $('authBtn').textContent = `👤 ${state.user.name.split(' ')[0]} · ${state.user.credits} cr`;
         $('priorityWrap').classList.remove('hidden');
@@ -1013,6 +1017,10 @@
     }
   };
   $('authBtn').onclick = openAuth;
+  $('googleBtn').onclick = () => {
+    if (state.google) location.href = '/api/auth/google/start';
+    else toast($('authMsg'), 'Google Sign-In abhi configure nahi hai (CLIPZY_GOOGLE_CLIENT_ID / SECRET). Email se sign up kar sakte ho.');
+  };
   $('closeAuth').onclick = () => $('authModal').classList.add('hidden');
   $('authModal').onclick = e => { if (e.target === $('authModal')) $('authModal').classList.add('hidden'); };
   document.querySelectorAll('[data-authtab]').forEach(b => b.onclick = () => {
@@ -1045,5 +1053,16 @@
     $('authModal').classList.add('hidden');
     await loadAuth();
   };
-  loadAuth();
+  const gp = new URLSearchParams(location.search);
+  if (gp.get('google') === 'ok') {
+    history.replaceState({}, '', '/');
+    loadAuth().then(openAuth);
+  } else if (gp.get('google_error')) {
+    const code = gp.get('google_error');
+    history.replaceState({}, '', '/');
+    toast($('authMsg'), code === 'google_not_configured'
+      ? 'Google Sign-In abhi configure nahi hai — email se login/signup karo.'
+      : 'Google sign-in verify nahi hua — dobara try karo ya email se login karo.');
+    openAuth();
+  } else loadAuth();
 })();

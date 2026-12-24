@@ -89,6 +89,35 @@ Checkout: `POST /api/billing/order` → Razorpay `/v1/orders` → `checkout.js` 
 | Explorer 3× | ₹55 | 1,200 |
 | Starter 10× | ₹250 | 4,000 |
 
+## 2B) Google Sign-In (1-click Login / Sign up)
+
+Login/Sign up modal me **🔵 Continue with Google** button hamesha dikhta hai. Real Google OAuth 2.0
+Authorization Code flow (server-side client secret + single-use CSRF `state` + HttpOnly cookie +
+Google `tokeninfo` audience/email_verified check), koi fake login nahi.
+
+1. https://console.cloud.google.com → project banao (ya existing) → **APIs & Services → OAuth consent screen**:
+   - User Type: **External**, app name `Clipzy Studio`, developer/support email apna,
+     Authorized domain: `onrender.com` (aur custom domain agar hai), test users me apna Google ID add karo
+     (jab tak app "Testing" me hai). Production ke liye **Publish App** karo.
+2. **APIs & Services → Credentials → Create Credentials → OAuth client ID → Web application**:
+   - **Authorized redirect URIs** me add karo:
+     `https://clipzy-studio-bxp9.onrender.com/api/auth/google/callback`
+     (custom domain ho to uska `/api/auth/google/callback` bhi add karo)
+   - **Client ID** aur **Client secret** copy karo.
+3. Render → Environment me set karo:
+
+| Variable | Value |
+|---|---|
+| `CLIPZY_GOOGLE_CLIENT_ID` | `....apps.googleusercontent.com` |
+| `CLIPZY_GOOGLE_CLIENT_SECRET` | Google Client secret |
+| `CLIPZY_GOOGLE_REDIRECT_URI` | *(optional)* default: request host + `/api/auth/google/callback` |
+
+4. Manual Re-deploy → **Continue with Google** active ho jayega. Pehli baar Google sign-in par
+   same-email account automatically link ho jata hai; Google-only accounts par password login band hota hai.
+
+> Bina keys ke button dikhta hai par click par clear message aata hai ("Google Sign-In abhi configure
+> nahi hai") — email/password signup waise hi kaam karta hai.
+
 ## 3) Rewarded ads (4 ads = 80 credits)
 
 Ad network (AdSense / AdMob / apna ad partner) se reward callback aane par server-signed token bhejo:
@@ -112,6 +141,7 @@ Bina configured ad network ke ye endpoint `403` deta hai — fake "ad dekha" but
 
 ## 5) API quick reference
 - `GET /api/auth/me`, `GET /api/account`, `GET /api/billing/plans`
+- `GET /api/auth/google/start`, `GET /api/auth/google/callback` (OAuth 2.0 redirect flow)
 - `POST /api/auth/signup`, `POST /api/auth/login`, `POST /api/auth/logout`
 - `POST /api/billing/order`, `POST /api/billing/verify`, `POST /api/billing/webhook` (`/cashfree`)
 - `POST /api/ads/complete`, `POST /api/credits/use`
