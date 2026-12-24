@@ -59,13 +59,24 @@
             <button class="chip" data-sample="https://www.youtube.com/watch?v=aqz-KE-bpKQ">Big Buck Bunny</button>
             <span class="muted">YouTube · Twitch · Kick · direct MP4 links</span>
           </div>
+          <details class="cookies-box">
+            <summary>🔑 YouTube cookies (optional — cloud IP block ho to)</summary>
+            <div class="ck-row">
+              <label class="btn btn-ghost btn-sm file-btn">📄 cookies.txt upload
+                <input type="file" id="cookiesFile" accept=".txt" hidden />
+              </label>
+              <button class="btn btn-ghost btn-sm" id="clearCookies">Clear</button>
+              <span class="muted" id="cookiesStatus">No cookies loaded</span>
+            </div>
+            <small>Google kabhi-kabhi shared cloud IPs par YouTube block karta hai. Apne browser se Netscape <code>cookies.txt</code> export karke yahan daalo — bas YouTube links ke liye.</small>
+          </details>
         </div>
         <div class="tab-panel hidden" id="tab-upload">
           <label class="dropzone" id="dropzone">
             <input type="file" id="fileInput" accept="video/*,.mp4,.mov,.webm,.mkv,.m4v" hidden />
             <div class="dz-icon">⬆</div>
             <div><strong>Video file yahan drop karo</strong> ya click karke choose karo</div>
-            <small>MP4, MOV, WebM, MKV · processing is device par hoti hai</small>
+            <small>MP4, MOV, WebM, MKV · asli ffmpeg + Whisper se processing</small>
           </label>
         </div>
       </div>
@@ -287,7 +298,7 @@
         <div class="sec-head"><span class="eyebrow">FAQ</span><h3>Aksar pooche jaane wale sawaal</h3></div>
         <details><summary>Kya ye asli clips banata hai ya sirf demo?</summary><p>Asli. Backend yt-dlp se video fetch karta hai, audio energy + frame motion se moments dhoondhta hai aur ffmpeg + libass se H.264 MP4 render karta hai. Download ki gayi file Chrome / VLC / phone mein chalegi.</p></details>
         <details><summary>Captions kaise aate hain?</summary><p>Analysis ke baad on-device Whisper (ONNX) video ki speech ko automatically timed words mein transcribe karta hai — bina kisi API key ke. Agar chaho to "Captions / Transcript" box mein apna SRT ya WebVTT bhi paste/upload kar sakte ho. Har word selected style mein animate ho kar render hota hai.</p></details>
-        <details><summary>Kaunse links support hote hain?</summary><p>YouTube, Twitch, Kick aur any direct video URL jo yt-dlp support karta hai, plus local MP4/MOV/WebM/MKV upload. Private ya age-restricted videos block ho sakti hain.</p></details>
+        <details><summary>Kaunse links support hote hain? YouTube block ho to kya karein?</summary><p>Twitch, Kick, Instagram, TikTok aur any direct video URL jo yt-dlp support karta hai, plus local MP4/MOV/WebM/MKV upload — sab 100% kaam karte hain. Google kabhi-kabhi shared cloud IP par YouTube link block karta hai ("Sign in to confirm you're not a bot"); aise case mein <strong>🔑 YouTube cookies</strong> (optional) daalo ya apni video file upload karo — dono se asli MP4 banega.</p></details>
         <details><summary>Processing kitni der leti hai?</summary><p>Chhoti videos (1–3 min) mein few seconds; lambi videos mein download + scan ke hisaab se 1–3 min. Render 540×960 MP4 ke liye usually 10–40 seconds.</p></details>
       </div>
     </section>

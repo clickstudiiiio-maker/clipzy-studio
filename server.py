@@ -26,6 +26,7 @@ WEB = ROOT / "web"
 DATA = Path(os.environ.get("CLIPZY_DATA", str(Path(os.environ.get("TMPDIR", "/tmp")) / "clipzy-studio-data")))
 DATA.mkdir(parents=True, exist_ok=True)
 MUSIC_DIR = DATA / "music"
+COOKIES_FILE = DATA / "youtube_cookies.txt"
 
 LOCK = threading.Lock()
 ASR_LOCK = threading.Lock()
@@ -48,7 +49,7 @@ def new_project() -> tuple[str, Path]:
 
 def find_source(pdir: Path) -> Path | None:
     for f in sorted(pdir.iterdir()):
-        if f.name.startswith("source.") and f.is_file():
+        if f.name.startswith("source.") and not f.name.endswith(".info.json") and f.is_file():
             return f
     return None
 
@@ -90,8 +91,10 @@ def download_job(pid: str, pdir: Path, url: str):
         cmd = [
             "yt-dlp", "--js-runtimes", "node", "--no-playlist", "--newline", "--write-info-json",
             "-f", "best[height<=720][ext=mp4][acodec!=none]/best[height<=720][acodec!=none]/best[ext=mp4]/best",
-            "-o", str(pdir / "source.%(ext)s"), *extra, url,
         ]
+        if COOKIES_FILE.is_file() and COOKIES_FILE.stat().st_size > 20:
+            cmd += ["--cookies", str(COOKIES_FILE)]
+        cmd += ["-o", str(pdir / "source.%(ext)s"), *extra, url]
         try:
             proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
             for line in proc.stdout:
@@ -111,6 +114,8 @@ def download_job(pid: str, pdir: Path, url: str):
                 return
         except Exception as e:
             last_err = str(e)[:400]
+    if "not a bot" in last_err.lower():
+        last_err = "YouTube ne is cloud IP ko block kiya hai → 'YouTube cookies' (optional) daalo ya video upload karo / doosra link try karo. " + last_err[:150]
     update(pid, status="error", error=last_err or "Video download failed (link may be private or blocked)")
 
 
@@ -275,6 +280,8 @@ class Handler(BaseHTTPRequestHandler):
         self._json({"error": "Not found"}, 404)
 
     def api_get(self, parts, qs):
+        if parts == ["cookies"]:
+            return self._json({"loaded": COOKIES_FILE.is_file() and COOKIES_FILE.stat().st_size > 20})
         if parts == ["health"]:
             return self._json({"ok": True, "service": "clipzy-studio", "whisper": transcribe.available()})
         if parts == ["music"]:
@@ -324,6 +331,18 @@ class Handler(BaseHTTPRequestHandler):
         if not parts or parts[0] != "api":
             return self._json({"error": "Not found"}, 404)
         p = parts[1:]
+
+        if p == ["cookies"]:
+            body = self._json_body()
+            text = str(body.get("text") or "").strip()
+            if body.get("clear"):
+                COOKIES_FILE.unlink(missing_ok=True)
+                return self._json({"loaded": False})
+            if not text or "# Netscape HTTP Cookie File" not in text and "\t" not in text:
+                return self._json({"error": "Netscape cookies.txt content daalo"}, 400)
+            COOKIES_FILE.write_text(text, encoding="utf-8")
+            os.chmod(COOKIES_FILE, 0o600)
+            return self._json({"loaded": True})
 
         if p == ["projects"]:
             body = self._json_body()

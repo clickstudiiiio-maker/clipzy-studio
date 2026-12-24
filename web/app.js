@@ -48,6 +48,24 @@
   dz.addEventListener('drop', e => { e.preventDefault(); dz.classList.remove('drag'); if (e.dataTransfer.files[0]) uploadFile(e.dataTransfer.files[0]); });
   fi.addEventListener('change', () => { if (fi.files[0]) uploadFile(fi.files[0]); });
 
+  // ---------- optional YouTube cookies ----------
+  const cookieStatus = () => fetch('/api/cookies').then(r => r.json()).then(d =>
+    $('cookiesStatus').textContent = d.loaded ? '✅ cookies.txt loaded' : 'No cookies loaded');
+  cookieStatus();
+  $('cookiesFile').addEventListener('change', async e => {
+    const f = e.target.files[0];
+    if (!f) return;
+    const text = await f.text();
+    const r = await fetch('/api/cookies', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text }) });
+    const d = await r.json();
+    $('cookiesStatus').textContent = r.ok ? '✅ ' + f.name + ' loaded' : (d.error || 'Upload failed');
+  });
+  $('clearCookies').onclick = async () => {
+    await fetch('/api/cookies', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"clear":true}' });
+    cookieStatus();
+  };
+
   function showProgress() {
     $('progressCard').classList.remove('hidden');
     $('progError').classList.add('hidden');

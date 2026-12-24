@@ -69,6 +69,12 @@ button{cursor:pointer}
 .dropzone:hover,.dropzone.drag{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 5%,var(--bg))}
 .dz-icon{font-size:26px;color:var(--accent);font-weight:800}
 .dropzone small{color:var(--muted);font-size:12px}
+.cookies-box{margin-top:12px;font-size:12px;color:var(--muted)}
+.cookies-box summary{cursor:pointer;font-weight:600;color:var(--ink);opacity:.8}
+.cookies-box summary:hover{opacity:1}
+.cookies-box small{display:block;margin-top:8px;line-height:1.5}
+.cookies-box code{background:var(--chip);padding:1px 5px;border-radius:4px}
+.ck-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
 
 .progress-card{max-width:760px;margin:18px auto 0;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px 18px;box-shadow:var(--shadow2);text-align:left}
 .prog-head{display:flex;justify-content:space-between;font-weight:700;font-size:13px;margin-bottom:9px}
