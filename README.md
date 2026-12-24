@@ -9,14 +9,18 @@ PORT=8787 python3 server.py
 # browser: http://localhost:8787
 ```
 
-Permanent free public deploy (GitHub + Render): dekho `DEPLOY.md`
+## Permanent free public site (LIVE)
+**https://clipzy-studio-bxp9.onrender.com** · GitHub: https://github.com/clickstudiiiio-maker/clipzy-studio
+
+Deploy / rebuild: dekho `DEPLOY.md`
 ```sh
 GITHUB_TOKEN=ghp_... RENDER_API_KEY=rnd_... python3 deploy.py
-# => https://clipzy-studio-bxp9.onrender.com
 ```
 
+> YouTube note: Google shared cloud IPs (Render free) par kabhi-kabhi bot-check lagata hai. UI mein **🔑 YouTube cookies (optional)** se apna `cookies.txt` daal sakte ho, ya video upload karo. Direct URL + upload + Whisper + render sab 100% kaam karte hain.
+
 Is device par active temporary tunnel:
-`https://adnjw-2409-40e3-406b-1636-50f8-8cff-fe6f-14c4.run.pinggy-free.link`
+`https://devwe-2409-40e3-406b-1636-50f8-8cff-fe6f-14c4.run.pinggy-free.link`
 
 Tunnel dobara shuru karne ke liye:
 ```sh
