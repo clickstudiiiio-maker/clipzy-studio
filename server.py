@@ -75,31 +75,43 @@ def update(pid: str, **kwargs):
 
 def download_job(pid: str, pdir: Path, url: str):
     update(pid, status="downloading", stage="Connecting to source...", progress=2, title=url[:100])
-    cmd = [
-        "yt-dlp", "--js-runtimes", "node", "--no-playlist", "--newline",
-        "-f", "best[height<=720][ext=mp4][acodec!=none]/best[height<=720][acodec!=none]/best[ext=mp4]/best",
-        "-o", str(pdir / "source.%(ext)s"), url,
+    # Cloud/datacenter IPs often hit YouTube's bot check with the default web client.
+    # Try alternative player clients first, then the default node challenge solver.
+    attempts = [
+        ["--extractor-args", "youtube:player_client=tv_embedded,android_vr,mweb"],
+        ["--extractor-args", "youtube:player_client=tv_embedded"],
+        [],
     ]
-    try:
-        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
-        for line in proc.stdout:
-            line = line.rstrip()
-            m = re.search(r"\[download\]\s+(\d+(?:\.\d+)?)%", line)
-            if m:
-                update(pid, progress=min(75, 4 + float(m.group(1)) * 0.71), stage="Downloading video... " + m.group(1) + "%")
-            elif "[Extracting URL]" in line:
-                update(pid, stage="Extracting video info...")
-            elif "ERROR:" in line:
-                update(pid, error=line[:400])
-        rc = proc.wait()
-        src = find_source(pdir)
-        if rc != 0 or not src:
-            err = PROJECTS[pid].get("error") or "Video download failed (link may be private or blocked)"
-            update(pid, status="error", error=err)
-            return
-        analyze_job(pid, pdir, src)
-    except Exception as e:
-        update(pid, status="error", error=str(e)[:400])
+    last_err = ""
+    for extra in attempts:
+        for f in pdir.glob("source.*"):
+            if f.name != "source.info.json" and f.is_file():
+                f.unlink()
+        cmd = [
+            "yt-dlp", "--js-runtimes", "node", "--no-playlist", "--newline", "--write-info-json",
+            "-f", "best[height<=720][ext=mp4][acodec!=none]/best[height<=720][acodec!=none]/best[ext=mp4]/best",
+            "-o", str(pdir / "source.%(ext)s"), *extra, url,
+        ]
+        try:
+            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+            for line in proc.stdout:
+                line = line.rstrip()
+                m = re.search(r"\[download\]\s+(\d+(?:\.\d+)?)%", line)
+                if m:
+                    update(pid, progress=min(75, 4 + float(m.group(1)) * 0.71), stage="Downloading video... " + m.group(1) + "%")
+                elif "[Extracting URL]" in line:
+                    update(pid, stage="Extracting video info...")
+                elif "ERROR:" in line:
+                    last_err = line[:400]
+                    update(pid, error=last_err)
+            rc = proc.wait()
+            src = find_source(pdir)
+            if rc == 0 and src:
+                analyze_job(pid, pdir, src)
+                return
+        except Exception as e:
+            last_err = str(e)[:400]
+    update(pid, status="error", error=last_err or "Video download failed (link may be private or blocked)")
 
 
 def analyze_job(pid: str, pdir: Path, src: Path, clip_len: float = 25.0, max_clips: int = 6):
