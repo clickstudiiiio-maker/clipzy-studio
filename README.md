@@ -13,7 +13,7 @@ PORT=8787 python3 server.py
 ## Permanent free public site (LIVE)
 **https://clipzy-studio-bxp9.onrender.com** · GitHub: https://github.com/clickstudiiiio-maker/clipzy-studio
 
-Deploy / rebuild: dekho `DEPLOY.md` · Login, credits, Razorpay aur rewarded ads setup: `AUTH_BILLING.md`
+Deploy / rebuild: dekho `DEPLOY.md` · Login, credits, Razorpay aur rewarded ads setup: `AUTH_BILLING.md` · Domain + Google indexing: `GSC_SETUP.md`
 ```sh
 GITHUB_TOKEN=ghp_... RENDER_API_KEY=rnd_... python3 deploy.py
 ```

@@ -23,7 +23,8 @@ from urllib.parse import urlencode
 
 LOCK = threading.RLock()
 DB_PATH = Path(os.environ.get("CLIPZY_DB", "") or
-               (Path(os.environ.get("CLIPZY_DATA", "/tmp")) / "clipzy-studio-data" / "clipzy.sqlite3"))
+               (Path(os.environ.get("CLIPZY_DATA", os.environ.get("TMPDIR", "/tmp"))) /
+                "clipzy-studio-data" / "clipzy.sqlite3"))
 DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
 RAZORPAY_KEY = os.environ.get("CLIPZY_RAZORPAY_KEY_ID", "").strip()
 RAZORPAY_SECRET = os.environ.get("CLIPZY_RAZORPAY_SECRET", "").strip()

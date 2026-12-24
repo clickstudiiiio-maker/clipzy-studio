@@ -33,6 +33,11 @@ DATA.mkdir(parents=True, exist_ok=True)
 MUSIC_DIR = ROOT / "music_assets" if (ROOT / "music_assets").is_dir() else DATA / "music"
 COOKIES_FILE = DATA / "youtube_cookies.txt"
 OWNER_KEY = os.environ.get("CLIPZY_OWNER_KEY", "")
+if not os.environ.get("CLIPZY_DB"):
+    accounts.DB_PATH = DATA / "clipzy.sqlite3"
+GSC_FILE = re.fullmatch(r"google[A-Za-z0-9_-]{10,80}\.html",
+                        os.environ.get("CLIPZY_GSC_VERIFY", "").strip()) and os.environ["CLIPZY_GSC_VERIFY"].strip()
+GSC_META = re.sub(r"[^A-Za-z0-9_-]", "", os.environ.get("CLIPZY_GSC_META", "").strip())
 accounts.init()
 
 LOCK = threading.Lock()
@@ -353,7 +358,15 @@ class Handler(BaseHTTPRequestHandler):
         parts = [p for p in path.split("/") if p]
         qs = parse_qs(u.query)
 
+        if GSC_FILE and len(parts) == 1 and parts[0] == GSC_FILE:
+            return self._send(200, f"google-site-verification: {GSC_FILE}".encode("utf-8"),
+                              "text/plain; charset=utf-8")
         if not parts or path == "/":
+            if GSC_META:
+                html = (WEB / "index.html").read_text(encoding="utf-8")
+                tag = f'<meta name="google-site-verification" content="{GSC_META}" />'
+                return self._send(200, html.replace("</head>", tag + "\n</head>").encode("utf-8"),
+                                  "text/html; charset=utf-8")
             return self._stream(WEB / "index.html")
         if parts[0] == "api":
             return self.api_get(parts[1:], qs)
