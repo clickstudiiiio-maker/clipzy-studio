@@ -252,11 +252,14 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
-        self.send_header("Cache-Control", "no-store")
+        has_cache = False
         if extra:
-            items = extra.items() if isinstance(extra, dict) else extra
+            items = list(extra.items()) if isinstance(extra, dict) else list(extra)
+            has_cache = any(k.lower() == "cache-control" for k, _ in items)
             for k, v in items:
                 self.send_header(k, v)
+        if not has_cache:
+            self.send_header("Cache-Control", "no-store")
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(data)
@@ -391,9 +394,28 @@ class Handler(BaseHTTPRequestHandler):
         if not path.exists() or not path.is_file():
             return self._json({"error": "Not found"}, 404)
         ctype = (extra_headers or {}).get("Content-Type") or mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-        size = path.stat().st_size
+        st = path.stat()
+        size = st.st_size
+        etag = f'"{int(st.st_mtime)}-{size}"'
         rng = self.headers.get("Range")
-        extra = {"Accept-Ranges": "bytes", **(extra_headers or {})}
+        cc = (extra_headers or {}).get("Cache-Control")
+        if not cc:
+            if download_name or "/api/" in self.path:
+                cc = "no-store"
+            elif path.suffix in {".html", ".css", ".js", ".webmanifest"} or ctype in {"text/html; charset=utf-8", "application/javascript", "text/css"}:
+                # Revalidate on every load so deploys update instantly, but 304/ETag keeps it fast.
+                cc = "no-cache, max-age=0, must-revalidate"
+            elif ctype.startswith(("image/", "font/", "audio/", "video/")) or path.suffix in {".png", ".jpg", ".jpeg", ".webp", ".svg", ".woff2", ".woff"}:
+                cc = "public, max-age=86400, stale-while-revalidate=604800"
+            else:
+                cc = "public, max-age=300"
+        if self.headers.get("If-None-Match") == etag and not rng and not download_name:
+            self.send_response(304)
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", cc)
+            self.end_headers()
+            return
+        extra = {"Accept-Ranges": "bytes", "ETag": etag, "Cache-Control": cc, **(extra_headers or {})}
         if download_name:
             extra["Content-Disposition"] = f'attachment; filename="{download_name}"'
         if rng:
@@ -406,16 +428,15 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
             self.send_header("Content-Length", str(length))
-            self.send_header("Accept-Ranges", "bytes")
-            if download_name:
-                self.send_header("Content-Disposition", f'attachment; filename="{download_name}"')
+            for k, v in extra.items():
+                self.send_header(k, v)
             self.end_headers()
             if self.command != "HEAD":
                 with path.open("rb") as f:
                     f.seek(start)
                     remaining = length
                     while remaining > 0:
-                        chunk = f.read(min(65536, remaining))
+                        chunk = f.read(min(256 * 1024, remaining))
                         if not chunk:
                             break
                         self.wfile.write(chunk)

@@ -111,9 +111,10 @@
 
   function pollProject() {
     clearInterval(state.pollTimer);
-    state.pollTimer = setInterval(async () => {
+    let ticks = 0;
+    const tick = async () => {
       try {
-        const r = await fetch('/api/projects/' + state.pid);
+        const r = await fetch('/api/projects/' + state.pid, { cache: 'no-store' });
         const p = await r.json();
         if (p.status === 'error') {
           clearInterval(state.pollTimer);
@@ -125,9 +126,17 @@
         if (p.status === 'ready') {
           clearInterval(state.pollTimer);
           openProject(p);
+          return;
+        }
+        ticks++;
+        if (ticks === 8 || ticks === 20) { // back off: fast start, then slower
+          clearInterval(state.pollTimer);
+          state.pollTimer = setInterval(tick, ticks >= 20 ? 2500 : 1500);
         }
       } catch (e) { /* retry */ }
-    }, 800);
+    };
+    state.pollTimer = setInterval(tick, 1000);
+    tick();
   }
 
   // ---------- workspace ----------
@@ -139,8 +148,6 @@
     state.checked = new Set();
     state.clips = [];
     $('downloadSource').href = `/api/media/${state.pid}?download=1`;
-    fetch('/api/bookmarks/' + state.pid).then(r => r.json())
-      .then(d => { state.bookmarks = d.ids || []; renderMoments(); }).catch(() => {});
     $('hero').classList.add('hidden');
     $('marketing').classList.add('hidden');
     $('workspace').classList.remove('hidden');
@@ -148,13 +155,20 @@
     $('projTitle').textContent = p.title || 'Video';
     const m = p.meta || {};
     $('projMeta').textContent = `${fmt(m.duration)} · ${m.width || '?'}×${m.height || '?'} · ${m.has_audio ? 'audio yes' : 'no audio'} · ${(m.size / 1048576).toFixed(1)} MB`;
-    $('sourceVideo').src = '/api/media/' + p.id + '?t=' + Date.now();
-    $('sourceVideo').load();
+    const srcUrl = '/api/media/' + p.id;
+    if ($('sourceVideo').dataset.src !== srcUrl) {
+      $('sourceVideo').dataset.src = srcUrl;
+      $('sourceVideo').src = srcUrl;
+      $('sourceVideo').preload = 'metadata';
+      $('sourceVideo').load();
+    }
     $('resultCard').classList.add('hidden');
     $('viralPanel').classList.add('hidden');
     $('renderStatus').classList.add('hidden');
     $('trStatus').textContent = state.words.length ? `✅ ${state.words.length} auto-synced words (Whisper)` : 'No captions — Auto-transcribe dabao ya SRT/VTT daalo';
     renderMoments();
+    fetch('/api/bookmarks/' + state.pid).then(r => r.json())
+      .then(d => { state.bookmarks = d.ids || []; renderMoments(); }).catch(() => {});
     if (state.moments.length) selectMoment(0, false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
